@@ -208,32 +208,42 @@ function TaskStatus(props: { sessionID: string }) {
 function TaskSidebar(props: { sessionID: string }) {
   const ctx = usePlugin()
   const { view, loading } = useTaskView(() => props.sessionID)
+  const [expanded, setExpanded] = createSignal(true)
+  const toggle = () => { setExpanded((value) => !value) }
+  ctx.keymap.layer(() => ({ mode: "global", commands: [{
+    id: "task-memory.sidebar.toggle", title: "Toggle Open findings sidebar", group: "Task memory", palette: true,
+    run: toggle,
+  }] }))
   const short = (text: string, limit = 160) => text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text
   const findings = () => latestFindings(view()?.view?.findings ?? [])
   const open = () => findings().filter((finding) => finding.status === "open")
   const deferred = () => findings().filter((finding) => finding.status === "deferred")
 
   return <box flexDirection="column" gap={1} paddingBottom={1}>
-    <text fg={ctx.theme.text.base}><b>Open findings</b> · current task/session</text>
+    <box onMouseUp={(event) => { if (event.button === 0) toggle() }}>
+      <text fg={ctx.theme.text.base}><b>{expanded() ? "▼" : "▶"} Open findings</b> · current task/session</text>
+    </box>
     <Show when={loading() && !view()?.view}><text fg={ctx.theme.text.muted}>Loading…</text></Show>
     <Show when={view()?.error}>
       <text fg={ctx.theme.text.feedback.error.base} wrapMode="word">Unavailable: {short(view()?.error ?? "")}</text>
     </Show>
     <Show when={view()?.view && !view()?.error}>
-      <For each={open().slice(0, 6)} fallback={<text fg={ctx.theme.text.muted}>No open findings for the current task/session.</text>}>
-        {(finding) => <box flexDirection="column">
-          <text fg={finding.kind === "bug" ? ctx.theme.text.feedback.error.base : ctx.theme.text.feedback.warning.base}>
-            <b>{findingLabel(finding.kind)}</b>
-          </text>
-          <text fg={ctx.theme.text.base} wrapMode="word">{short(finding.text)}</text>
-        </box>}
-      </For>
-      <Show when={open().length > 6}>
-        <text fg={ctx.theme.text.muted}>+ {open().length - 6} more open findings</text>
+      <Show when={expanded()}>
+        <For each={open().slice(0, 6)} fallback={<text fg={ctx.theme.text.muted}>No open findings for the current task/session.</text>}>
+          {(finding) => <box flexDirection="column">
+            <text fg={finding.kind === "bug" ? ctx.theme.text.feedback.error.base : ctx.theme.text.feedback.warning.base}>
+              <b>{findingLabel(finding.kind)}</b>
+            </text>
+            <text fg={ctx.theme.text.base} wrapMode="word">{short(finding.text)}</text>
+          </box>}
+        </For>
+        <Show when={open().length > 6}>
+          <text fg={ctx.theme.text.muted}>+ {open().length - 6} more open findings</text>
+        </Show>
       </Show>
       <text fg={ctx.theme.text.muted}>{open().length} open · {deferred().length} deferred</text>
     </Show>
-    <text fg={ctx.theme.text.muted}>/task-memory · full record</text>
+    <Show when={expanded()}><text fg={ctx.theme.text.muted}>/task-memory · full record</text></Show>
   </box>
 }
 

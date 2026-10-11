@@ -29,6 +29,9 @@ progress already visible in chat. By default, it includes findings first recorde
 in this session or for the current linked task. Long lists are abbreviated;
 `/task-memory` shows the relevant findings and evidence. The host hides the sidebar
 on narrow terminals.
+Click the **Open findings · current task/session** heading to collapse or expand
+the list, or select **Toggle Open findings sidebar** from the command palette.
+The section starts expanded. Open and deferred counts remain visible when collapsed.
 
 Findings are stored by project with their original session and optional task.
 They survive task completion. Explicitly linked sessions share task findings;

@@ -75,7 +75,10 @@ class Terminal:
 
     def sidebar_text(self):
         # Placement in the existing right-hand sidebar is the UI contract under test.
-        return "\n".join(line[self.screen.columns // 2:].rstrip() for line in self.screen.display)
+        start = next((column for line in self.screen.display
+                      for heading in ("▼ Open findings", "▶ Open findings")
+                      if (column := line.find(heading, self.screen.columns // 2)) != -1), self.screen.columns // 2)
+        return "\n".join(line[start:].rstrip() for line in self.screen.display)
 
     def wait(self, predicate, label):
         started = time.monotonic()
@@ -97,6 +100,14 @@ class Terminal:
 
     def send(self, value):
         os.write(self.master, value)
+
+    def click_sidebar(self, label):
+        for row, line in enumerate(self.screen.display, start=1):
+            column = line.find(label, self.screen.columns // 2)
+            if column != -1:
+                self.send(f"\x1b[<0;{column + 1};{row}M\x1b[<0;{column + 1};{row}m".encode())
+                return
+        raise AssertionError(f"Sidebar control not found: {label}\n{self.text()}")
 
     def resize(self, width, height):
         fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
@@ -205,9 +216,18 @@ try:
     rpc("update", smoke_id, directory, {**bug, "status": "deferred", "reason": "Synthetic user deferral fixture"})
     terminal.wait(lambda text: f"{total_open - 1} open" in terminal.sidebar_text() and bug["text"] not in terminal.sidebar_text(),
                   "deferred finding leaves open list")
+    terminal.click_sidebar("Open findings")
+    terminal.wait(lambda text: f"{total_open - 1} open · 1 deferred" in terminal.sidebar_text() and
+                  all(entry["text"] not in terminal.sidebar_text() for entry in current_open) and
+                  "full record" not in terminal.sidebar_text(), "collapsed findings with counts")
     rpc("update", smoke_id, directory, {**bug, "reason": "Synthetic fixture reopened"})
-    terminal.wait(lambda text: f"{total_open} open" in terminal.sidebar_text(), "reopened deferred finding")
+    terminal.wait(lambda text: f"{total_open} open · 0 deferred" in terminal.sidebar_text() and
+                  bug["text"] not in terminal.sidebar_text(), "live counts while collapsed")
+    terminal.click_sidebar("Open findings")
+    terminal.wait(lambda text: all(entry["text"][:159] in terminal.sidebar_text() for entry in current_open[:6]) and
+                  "full record" in terminal.sidebar_text(), "expanded findings restored")
     print("PASS: findings-only sidebar, kind labels, resolution, deferral, and reopening")
+    print("PASS: click to collapse and expand findings, with live open and deferred counts")
     terminal.resize(180, max(80, 60 + 12 * total_open))
     terminal.command("/task-memory")
     terminal.wait(lambda text: "h: history" in text and "Live sidebar update" in text and "Smoke-test decision" in text,
