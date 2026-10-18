@@ -1,6 +1,7 @@
 import { Plugin, usePlugin } from "@opencode/plugin/tui"
 import type { PanelInput } from "@opencode/plugin/tui/context"
 import { createResource, createSignal, For, Show, onCleanup, type Accessor } from "solid-js"
+import { errorMessage } from "./error.js"
 import { currentStatus, latestDecisions, latestFindings } from "./memory.js"
 import { TaskMemory } from "./rpc.js"
 import type { Change, Finding, FindingScope, Task, View } from "./schema.js"
@@ -42,7 +43,7 @@ function useTaskView(sessionID: Accessor<string>, scope: Accessor<FindingScope> 
         if (!location) throw new Error("Session information is still loading.")
         return { ...identity, view: await rpc.read({ sessionID, scope }, { location }) }
       } catch (error) {
-        return { ...identity, error: error instanceof Error ? error.message : String(error) }
+        return { ...identity, error: errorMessage(error) }
       }
     },
   )
@@ -453,7 +454,7 @@ export default Plugin.define({
       slash: { name: action.name }, enabled: () => ctx.ui.router.current().type === "session",
       run: async () => {
         try { await action.run() } catch (error) {
-          ctx.ui.toast.show({ message: error instanceof Error ? error.message : String(error), variant: "error" })
+          ctx.ui.toast.show({ message: errorMessage(error), variant: "error" })
         }
       },
     })) }))
