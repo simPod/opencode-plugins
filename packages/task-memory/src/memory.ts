@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { Change, State, type Finding, type FindingScope, type Task, type View } from "./schema.js"
+import { Change, Search, State, type Finding, type FindingScope, type SearchHit, type SearchResult, type Task, type View } from "./schema.js"
 
 export interface Storage {
   get(key: string): Promise<unknown>
@@ -27,6 +27,50 @@ export class Memory {
   async view(sessionID: string, taskID?: string, scope: FindingScope = "current"): Promise<View> {
     await writes.get(this.key())?.catch(() => {})
     return this.select(await this.load(), sessionID, taskID, scope)
+  }
+
+  async search(sessionID: string, input: unknown): Promise<SearchResult> {
+    const { query, scope = "current", limit = 10 } = Search.parse(input)
+    await writes.get(this.key())?.catch(() => {})
+    const state = await this.load()
+    const view = this.select(state, sessionID, undefined, scope)
+    const tasks = scope === "project" ? Object.values(state.tasks) : view.task ? [view.task] : []
+    const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu")
+    const hits: SearchHit[] = []
+    const add = (record: Omit<SearchHit, "excerpt">, text: string) => {
+      const match = text.search(literal)
+      if (match < 0) return
+      const start = Math.max(0, match - 60)
+      const end = Math.min(text.length, start + 318)
+      hits.push({ ...record, excerpt: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}` })
+    }
+    for (const task of tasks) {
+      const association = { taskID: task.id, taskTitle: task.title.slice(0, 240), taskStatus: currentStatus(task) }
+      add({ ...association, type: "task", id: task.id, at: task.updatedAt, status: association.taskStatus }, task.title)
+      const checkpoint = task.checkpoints.at(-1)
+      if (checkpoint) add({
+        ...association, type: "checkpoint", id: `${task.id}/checkpoints/${task.checkpoints.length - 1}`,
+        at: checkpoint.at, status: checkpoint.status,
+      }, [checkpoint.summary, ...checkpoint.done, ...checkpoint.remaining, ...checkpoint.needsInput].join("\n"))
+      for (const decision of latestDecisions(task)) {
+        add({ ...association, type: "decision", id: decision.id, at: decision.at, status: decision.status },
+          `${decision.text}\n${decision.reason}`)
+      }
+      for (const question of task.questions) {
+        const answer = question.answers.at(-1)
+        add({ ...association, type: "question", id: question.id, at: answer?.at ?? question.at,
+          status: answer ? "answered" : question.blocking ? "blocking" : "open" },
+        answer ? `${question.text}\n${answer.text}` : question.text)
+      }
+    }
+    for (const finding of latestFindings(view.findings)) {
+      const task = finding.taskID && Object.hasOwn(state.tasks, finding.taskID) ? state.tasks[finding.taskID] : null
+      add({ type: "finding", id: finding.id, taskID: finding.taskID, taskTitle: task?.title.slice(0, 240) ?? null,
+        taskStatus: task ? currentStatus(task) : null, at: finding.at, status: finding.status },
+      `${finding.text}\n${finding.reason}`)
+    }
+    hits.sort((a, b) => b.at.localeCompare(a.at))
+    return { scope, results: hits.slice(0, limit), hasMore: hits.length > limit }
   }
 
   private select(state: State, sessionID: string, taskID?: string, scope: FindingScope = "current"): View {
@@ -178,6 +222,10 @@ export function taskContext(task: Task): string {
   const open = task.questions.filter((question) => question.answers.length === 0)
     .sort((a, b) => Number(b.blocking) - Number(a.blocking))
   const blockingCount = open.filter((question) => question.blocking).length
+  const answered = task.questions.flatMap((question) => {
+    const answer = question.answers.at(-1)
+    return answer ? [{ question, answer }] : []
+  }).sort((a, b) => b.answer.at.localeCompare(a.answer.at))
   const short = (text: string, limit = 200) => text.length > limit ? `${text.slice(0, limit)}…` : text
   const section = <Item>(label: string, entries: Item[], limit: number, line: (entry: Item) => string) => [
     label,
@@ -197,10 +245,10 @@ export function taskContext(task: Task): string {
       ...section("Remaining:", checkpoint.remaining, 5, (item) => `- ${short(item, 160)}`),
       ...section("Needs input:", checkpoint.needsInput, 5, (item) => `- ${short(item, 160)}`),
     ] : ["No checkpoint recorded."]),
-    ...section("Recent decisions:", latestDecisions(task).reverse(), 6,
+    ...section("Recent decisions:", latestDecisions(task).sort((a, b) => b.at.localeCompare(a.at)), 6,
       (decision) => `- ${decision.status}: ${short(decision.text)}. Reason: ${short(decision.reason, 160)}`),
-    ...section("Recent answers:", task.questions.filter((question) => question.answers.length > 0).reverse(), 4,
-      (question) => `- ${short(question.text, 160)}: ${short(question.answers.at(-1)?.text ?? "", 160)}`),
+    ...section("Recent answers:", answered, 4,
+      ({ question, answer }) => `- ${short(question.text, 160)}: ${short(answer.text, 160)}`),
     "This is a bounded summary. Use task_memory_view for complete decisions, questions, and history.",
   ].join("\n").slice(0, 12_000)
 }

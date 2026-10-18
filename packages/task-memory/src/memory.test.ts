@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import { findingsContext, latestDecisions, latestFindings, Memory, taskContext, type Storage } from "./memory.js"
-import type { Change, State } from "./schema.js"
+import type { Change, State, Task } from "./schema.js"
 
 class DurableStorage implements Storage {
   private readonly values = new Map<string, State>()
@@ -193,6 +193,125 @@ test("bounds automatic context while preserving blocker counts and complete insp
   assert.equal(view.task.checkpoints[0]?.remaining[29], longText)
 })
 
+test("summarizes latest decision and answer corrections before older records, preserving original order for ties", () => {
+  const origin = { at: "2026-10-01T00:00:00.000Z", sessionID: "session" }
+  const task: Task = {
+    id: "task", title: "Correct the deployment decision", sessions: ["session"],
+    createdAt: origin.at, updatedAt: "2026-10-02T00:00:00.000Z", checkpoints: [],
+    decisions: Array.from({ length: 7 }, (_, index) => ({
+      ...origin, id: `decision-${index}`, status: "accepted", text: `Decision ${index}`, reason: "Initial choice",
+    })),
+    questions: Array.from({ length: 5 }, (_, index) => ({
+      ...origin, id: `question-${index}`, blocking: false, text: `Question ${index}`,
+      answers: [{ ...origin, text: `Answer ${index}` }],
+    })),
+  }
+  task.decisions.push({ ...origin, at: task.updatedAt, id: "decision-0", status: "rejected",
+    text: "Cancel the deployment", reason: "The user withdrew approval" })
+  const question = task.questions[0]
+  assert(question)
+  question.answers.push({ ...origin, at: task.updatedAt, text: "Do not deploy" })
+
+  const context = taskContext(task)
+  assert.match(context, /Recent decisions:\n- rejected: Cancel the deployment/)
+  assert.doesNotMatch(context, /accepted: Decision 0|Decision 6/)
+  assert.match(context, /accepted: Decision 1[\s\S]*accepted: Decision 2/)
+  assert.match(context, /Recent answers:\n- Question 0: Do not deploy/)
+  assert.doesNotMatch(context, /Question 0: Answer 0|Question 4:/)
+  assert.match(context, /Question 1: Answer 1[\s\S]*Question 2: Answer 2/)
+})
+
+test("searches older effective records without reviving superseded text or changing task bindings", async () => {
+  const { memory, storage, projectID } = fixture()
+  await memory.update("original", { operation: "create", title: "Cache [v1] rollout" })
+  const decided = await memory.update("original", {
+    operation: "decision", status: "accepted", text: "Superseded transport", reason: "Initial proposal",
+  })
+  assert(decided.task)
+  const taskID = decided.task.id
+  const decision = decided.task.decisions[0]
+  assert(decision)
+  await memory.update("original", {
+    operation: "decision", decisionID: decision.id, status: "rejected", text: "Cache [v1] retry",
+    reason: "Retain the approved protocol",
+  })
+  const asked = await memory.update("original", { operation: "question", blocking: true, text: "Which cache?" })
+  const question = asked.task?.questions[0]
+  assert(question)
+  await memory.update("original", { operation: "answer", questionID: question.id, answer: "Superseded transport" })
+  await memory.update("original", { operation: "answer", questionID: question.id, answer: "Cache [v1] endpoint" })
+  await memory.update("original", {
+    operation: "checkpoint", status: "active", summary: "Superseded transport", done: [], remaining: ["Ship"], needsInput: [],
+  })
+  await memory.update("original", {
+    operation: "checkpoint", status: "completed", summary: "Cache [v1] shipped", done: ["Persist endpoint"], remaining: [], needsInput: [],
+  })
+  const found = await memory.update("original", {
+    operation: "finding", kind: "verification", status: "open", text: "Superseded transport", reason: "Initial gap",
+  })
+  const finding = found.findings[0]
+  assert(finding)
+  await memory.update("original", {
+    operation: "finding", findingID: finding.id, status: "resolved", kind: "verification",
+    text: "Cache [v1] verified", reason: "Observed a complete response",
+  })
+  await memory.update("original", { operation: "create", title: "Unrelated newer task" })
+  const reader = new Memory({
+    get: (key) => storage.get(key),
+    set: async () => { assert.fail("Search must not write to storage") },
+  }, projectID)
+
+  assert.deepEqual((await reader.search("fresh", { query: "[V1]" })).results, [])
+  const result = await reader.search("fresh", { query: "[V1]", scope: "project" })
+  assert.equal(result.hasMore, false)
+  assert.equal(result.results.length, 5)
+  assert.deepEqual(Object.fromEntries(result.results.map((hit) => [hit.type, hit.status])), {
+    task: "completed", checkpoint: "completed", decision: "rejected", question: "answered", finding: "resolved",
+  })
+  for (const hit of result.results) {
+    assert.equal(hit.taskID, taskID)
+    assert.equal(hit.taskTitle, "Cache [v1] rollout")
+    assert.equal(hit.taskStatus, "completed")
+  }
+  assert.equal(result.results.find((hit) => hit.type === "decision")?.id, decision.id)
+  assert.equal(result.results.find((hit) => hit.type === "question")?.id, question.id)
+  assert.equal(result.results.find((hit) => hit.type === "checkpoint")?.id, `${taskID}/checkpoints/1`)
+  assert.deepEqual((await reader.search("original", { query: "[v1]" })).results.map((hit) => hit.id), [finding.id])
+  assert.deepEqual((await reader.search("fresh", { query: "Superseded transport", scope: "project" })).results, [])
+  for (const [query, id] of [["Which cache?", question.id], ["approved protocol", decision.id],
+    ["Persist endpoint", `${taskID}/checkpoints/1`], ["complete response", finding.id]]) {
+    assert.deepEqual((await reader.search("fresh", { query, scope: "project" })).results.map((hit) => hit.id), [id])
+  }
+  assert.equal((await memory.view("fresh")).task, null)
+})
+
+test("bounds literal search output and rejects invalid queries and result limits at the operation boundary", async () => {
+  const { memory } = fixture()
+  const query = "needle[.]"
+  await memory.update("session", { operation: "create", title: `${"İ".repeat(3500)}${query}` })
+  for (let index = 0; index < 21; index++) {
+    await memory.update("session", { operation: "decision", status: "accepted",
+      text: `${"İ".repeat(1000)}${query}`, reason: `Choice ${index}` })
+  }
+  const defaultLimit = await memory.search("session", { query })
+  assert.equal(defaultLimit.results.length, 10)
+  assert.equal(defaultLimit.hasMore, true)
+  const maximum = await memory.search("session", { query: ` ${query.toUpperCase()} `, limit: 20 })
+  assert.equal(maximum.results.length, 20)
+  assert.equal(maximum.hasMore, true)
+  for (const hit of maximum.results) {
+    assert(hit.excerpt.length <= 320)
+    assert(hit.taskTitle && hit.taskTitle.length <= 240)
+    assert(hit.excerpt.includes(query))
+  }
+  assert.equal((await memory.search("session", { query, limit: 1 })).results.length, 1)
+  assert.deepEqual((await memory.search("session", { query: "needleX" })).results, [])
+  for (const input of [{ query: " " }, { query: "q".repeat(201) }, { query, limit: 0 },
+    { query, limit: 21 }, { query, limit: 1.5 }, { query, scope: "global" }]) {
+    await assert.rejects(memory.search("session", input))
+  }
+})
+
 test("keeps projects separate and leaves new sessions unlinked", async () => {
   const { memory, storage } = fixture()
   const created = await memory.update("shared-session", { operation: "create", title: "First project" })
@@ -214,6 +333,8 @@ test("keeps projects separate and leaves new sessions unlinked", async () => {
   assert.notEqual(second.task.id, created.task.id)
   assert.deepEqual((await memory.view("shared-session")).tasks.map(({ title }) => title), ["First project"])
   assert.deepEqual((await other.view("shared-session")).tasks.map(({ title }) => title), ["Second project"])
+  assert.deepEqual((await memory.search("shared-session", { query: "project", scope: "project" })).results.map((hit) => hit.id), [created.task.id])
+  assert.deepEqual((await other.search("shared-session", { query: "project", scope: "project" })).results.map((hit) => hit.id), [second.task.id])
 })
 
 test("serializes concurrent updates from separate Memory instances without losing tasks or history", async () => {

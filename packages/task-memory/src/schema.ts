@@ -113,3 +113,27 @@ export const UpdateResult = z.strictObject({
 
 export const ReadInput = z.strictObject({ sessionID: id, taskID: id.optional(), scope: FindingScope.optional() })
 export const UpdateInput = z.strictObject({ change: Change, sessionID: id })
+
+export const Search = z.strictObject({
+  query: z.string().trim().min(1).max(200),
+  scope: FindingScope.optional(),
+  limit: z.number().int().min(1).max(20).optional(),
+})
+export const SearchInput = Search.extend({ sessionID: id })
+export const SearchHit = z.strictObject({
+  type: z.enum(["task", "checkpoint", "decision", "question", "finding"]),
+  id: z.string().min(1).max(256),
+  taskID: id.nullable(),
+  taskTitle: z.string().max(240).nullable(),
+  taskStatus: z.enum(["active", "completed"]).nullable(),
+  status: z.enum(["active", "completed", "accepted", "rejected", "open", "blocking", "answered", "resolved", "deferred"]),
+  at: z.string(),
+  excerpt: z.string().max(320),
+})
+export type SearchHit = z.infer<typeof SearchHit>
+export const SearchResult = z.strictObject({
+  scope: FindingScope,
+  results: z.array(SearchHit).max(20),
+  hasMore: z.boolean(),
+})
+export type SearchResult = z.infer<typeof SearchResult>

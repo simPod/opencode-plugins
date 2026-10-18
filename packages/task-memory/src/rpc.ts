@@ -1,11 +1,12 @@
 import { Rpc } from "@opencode/plugin/rpc"
 import { z } from "zod"
-import { ReadInput, UpdateInput, UpdateResult, View } from "./schema.js"
+import { ReadInput, SearchInput, SearchResult, UpdateInput, UpdateResult, View } from "./schema.js"
 
 export const TaskMemory = Rpc.define({
   id: "task-memory",
   methods: {
     read: { input: ReadInput, output: View, errors: { invalid_state: z.strictObject({}) } },
+    search: { input: SearchInput, output: SearchResult, errors: { invalid_state: z.strictObject({}) } },
     update: { input: UpdateInput, output: UpdateResult, errors: { invalid_state: z.strictObject({}) } },
   },
   events: {

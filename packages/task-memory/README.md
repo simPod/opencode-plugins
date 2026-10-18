@@ -54,13 +54,58 @@ The terminal also provides `/task-memory-decision`, `/task-memory-question`,
 questions and decision revisions in its history. Press `h` for history, `f` for
 fullscreen, or Escape to close the panel. Checkpoint lists use semicolons between items.
 
-The agent has two tools:
+The agent has three tools:
 
 - `task_memory_view`: inspect current task/session findings and task data. Pass
   `scope: "project"` for explicit all-project inspection. `taskID` inspects another
   task without linking and includes that task's findings.
 - `task_memory_update`: record/revise a finding, create/link a task, record/revise a
   decision, record/answer a question, or append a checkpoint.
+- `task_memory_search`: find current effective records with a bounded, read-only
+  literal text search. It does not link a task or change automatic context.
+
+### Search and continuation
+
+Search uses case-insensitive literal text, not query syntax. It searches task
+titles, the latest checkpoint's summary and lists, current decision text and
+reasons, questions with their latest answers, and current finding text and reasons.
+Superseded decision revisions, earlier answers, and earlier checkpoints are not
+searched; use `view` for history. Current rejected decisions and resolved or
+deferred findings remain searchable with their actual status.
+
+By default, search covers the linked task and origin-session findings, with the
+same finding visibility as `view`. An unlinked session has no task records in
+that scope. Use `scope: "project"` explicitly when the requested investigation or
+continuation needs older tasks in the same project. It cannot search another
+project, and project searches do not change sidebar or model-context scope.
+
+```js
+await tools.task_memory.search({ query: "storage location", scope: "project", limit: 5 })
+// Inspect a matching task without linking it:
+await tools.task_memory.view({ taskID: "TASK_ID_FROM_RESULT" })
+```
+
+Queries must contain 1–200 characters after trimming. `limit` defaults to 10 and
+must be an integer from 1 to 20; the server rejects invalid input. Results include
+record type and ID, task ID, task title (at most 240 characters), task status,
+record status and time, and a matching excerpt (at most 320 characters). They are
+ordered newest-first, with stable original order for equal times. `hasMore` means
+the query matched more records than the limit: narrow the query or inspect a
+matching task. There is no automatic task selection, pagination, or full-history
+dump in search output.
+
+Use a result's `taskID` with `view` for the full task. For an unlinked finding
+(`taskID: null`), inspect its ID through `view({ scope: "project" })`. Checkpoint
+IDs are `<taskID>/checkpoints/<zero-based index>` in that task's checkpoint history.
+Treat excerpts as an index, not approval or complete evidence. Link a task only
+when it is the relevant task for the requested work.
+
+Automatic task summaries select decisions by latest revision time and answered
+questions by latest answer time, not by their original creation order. Equal
+times preserve original decision/question order. Storage and full history do not
+change.
+
+### Recording updates
 
 The `finding` operation takes `kind` (`bug`, `risk`, `verification`), `status`
 (`open`, `resolved`, `deferred`), `text`, and `reason` (evidence and next action).
@@ -83,7 +128,7 @@ omit an update or enter incorrect information: inspect and correct the record.
 
 Records are local plugin data, not repository files. Only current task/session
 findings and linked task context are included automatically in normal model requests
-and compaction, as bounded summaries. Explicit project reads become ordinary tool
+and compaction, as bounded summaries. Explicit reads and searches become ordinary tool
 output in the requesting conversation. Update responses contain
 IDs and status, not full history; use the view tool or panel for complete inspection.
 Read failures leave the safety instructions active and add an unavailable warning.
@@ -97,6 +142,8 @@ To disable the trial, remove its entries from both configuration files. Existing
 records remain in plugin storage.
 
 See [the architecture decision](../../docs/adr/0001-persistent-task-memory.md).
+The [retrieval interface decision](../../docs/adr/0002-bounded-memory-retrieval.md)
+records the search contract and its limits.
 
 ## Local checks
 
