@@ -23,12 +23,13 @@ Replace the previous task-memory entry in both files; do not load two copies.
 
 ## Use
 
-The right-hand sidebar shows **Open findings**: bugs, risks, and missing verification
-that still need action. It does not repeat approvals, questions, decisions, or task
+The right-hand sidebar shows **Unresolved findings**: open and explicitly deferred
+bugs, risks, and missing verification, with an **OPEN** or **DEFERRED** status label.
+Resolved findings are hidden. It does not repeat approvals, questions, decisions, or task
 progress already visible in chat. By default, it includes findings first recorded
-in this session or for the current linked task. Long lists are abbreviated;
-`/task-memory` shows the relevant findings and evidence. The host hides the sidebar
-on narrow terminals.
+in this session or for the current linked task. All unresolved entries are listed;
+long descriptions are shortened. `/task-memory` shows the full text and evidence.
+The host hides the sidebar on narrow terminals.
 
 Findings are stored by project with their original session and optional task.
 They survive task completion. Explicitly linked sessions share task findings;
@@ -36,8 +37,8 @@ unlinked sessions see only findings originally recorded in that session.
 Revising a finding from another session does not change its origin or visibility.
 Each correction appends a revision.
 Resolving a finding needs evidence of a fix or verification; deferring one needs
-explicit user agreement. Resolved and deferred entries leave the open list but
-remain in history. A deferred entry can be reopened.
+explicit user agreement. Resolved entries leave the sidebar but remain in history.
+Deferred entries stay visible as unresolved work. A deferred entry can be reopened.
 
 Use `/task-memory-finding` to add, correct, resolve, defer, or reopen a finding.
 Use `/task-memory-project` to inspect **all project findings**, or press `p` in the
@@ -155,7 +156,8 @@ uv run scripts/smoke-task-memory.py SESSION_ID OTHER_WORKTREE OTHER_PROJECT
 The smoke check needs the installed trial and a linked `SESSION_ID`. It makes no
 model requests, creates its own temporary session, and keeps the test task as history.
 Successful checks mark it completed; failed checks keep it active. It checks sidebar
-placement, live updates, narrow-terminal fallback, session isolation, explicit project
+placement, lists longer than six findings, open/deferred labels, deferred-only lists,
+resolution, live updates, narrow-terminal fallback, session isolation, explicit project
 inspection, task-link sharing, panel rendering, and finding dialog submissions.
 It does not check every task-editing dialog submission, live model-context
 injection, or actual compaction.

@@ -144,6 +144,9 @@ try:
         ("verification", "Fixture compaction check missing"),
         ("bug", "Fixture plugin load failure"),
         ("risk", "Fixture missing-worktree reference"),
+        ("bug", "Fixture fourth finding"),
+        ("risk", "Fixture fifth finding"),
+        ("verification", "Fixture sixth finding"),
     ):
         change = {"operation": "finding", "kind": kind, "status": "open", "text": title,
                   "reason": "Synthetic smoke fixture, not a real project defect; check sidebar persistence"}
@@ -180,13 +183,14 @@ try:
     })
     print("PASS: live concurrent updates across worktrees")
     terminal = Terminal(smoke_id, directory)
+    terminal.resize(180, max(80, 60 + 12 * total_open))
     terminal.wait(lambda text: "Task: Task memory smoke check" in text, "session composer")
     terminal.wait(lambda text: "YOUR INPUT NEEDED: Smoke-test question" in text, "blocking reminder")
-    terminal.wait(lambda text: "Open findings" in terminal.sidebar_text() and
-                  all(entry["text"][:159] in terminal.sidebar_text() for entry in current_open[:6]),
+    terminal.wait(lambda text: "Unresolved findings" in terminal.sidebar_text() and
+                  f"{total_open} open · 0 deferred" in terminal.sidebar_text() and
+                  all(entry["text"][:159] in terminal.sidebar_text() for entry in current_open),
                   "persistent right-hand sidebar")
-    if total_open > 6:
-        assert f"+ {total_open - 6} more open findings" in terminal.sidebar_text()
+    assert "BUG · OPEN" in terminal.sidebar_text() and "RISK · OPEN" in terminal.sidebar_text()
     assert "h: history" not in terminal.text(), "The summary must not require opening the full panel"
     assert all(value not in terminal.sidebar_text() for value in (
         "Checkpoint:", "Needs input:", "Questions:", "Accepted:", "Rejected:", "Smoke-test question",
@@ -203,12 +207,14 @@ try:
     terminal.wait(lambda text: f"{total_open} open" in terminal.sidebar_text(), "reopened finding returns to sidebar")
     bug = fixture_findings[1]
     rpc("update", smoke_id, directory, {**bug, "status": "deferred", "reason": "Synthetic user deferral fixture"})
-    terminal.wait(lambda text: f"{total_open - 1} open" in terminal.sidebar_text() and bug["text"] not in terminal.sidebar_text(),
-                  "deferred finding leaves open list")
+    terminal.wait(lambda text: f"{total_open - 1} open · 1 deferred" in terminal.sidebar_text() and
+                  bug["text"] in terminal.sidebar_text() and "BUG · DEFERRED" in terminal.sidebar_text(),
+                  "deferred finding stays visible with its status")
     rpc("update", smoke_id, directory, {**bug, "reason": "Synthetic fixture reopened"})
-    terminal.wait(lambda text: f"{total_open} open" in terminal.sidebar_text(), "reopened deferred finding")
+    terminal.wait(lambda text: f"{total_open} open · 0 deferred" in terminal.sidebar_text() and
+                  bug["text"] in terminal.sidebar_text() and "BUG · DEFERRED" not in terminal.sidebar_text(),
+                  "reopened deferred finding")
     print("PASS: findings-only sidebar, kind labels, resolution, deferral, and reopening")
-    terminal.resize(180, max(80, 60 + 12 * total_open))
     terminal.command("/task-memory")
     terminal.wait(lambda text: "h: history" in text and "Live sidebar update" in text and "Smoke-test decision" in text,
                   "task panel with checkpoint and decision")
@@ -226,9 +232,9 @@ try:
     terminal.wait(lambda text: f"{total_open} open" in terminal.sidebar_text() and "Questions:" not in terminal.sidebar_text(),
                   "findings unchanged after answering task questions")
     terminal.command("/task-memory-question")
-    terminal.wait(lambda text: "Question" in text and "enter submit" in text, "question dialog")
+    terminal.wait(lambda text: "Question" in text and "submit enter" in text, "question dialog")
     terminal.send(b"\x1b")
-    terminal.wait(lambda text: "enter submit" not in text, "cancelled question dialog")
+    terminal.wait(lambda text: "submit enter" not in text, "cancelled question dialog")
     terminal.command("/task-memory-link")
     terminal.wait(lambda text: "Link a task in this project" in text, "task picker")
     terminal.send(b"\x1b")
@@ -355,7 +361,20 @@ try:
     terminal.wait(lambda text: task_finding["text"] in terminal.sidebar_text() and "1 open" in terminal.sidebar_text(),
                   "finding follows explicitly linked task")
     assert verification["text"] not in terminal.sidebar_text(), "Session-only findings must not follow a different session's task link"
+    rpc("update", switch_id, directory, {**task_finding, "status": "deferred",
+        "reason": "Synthetic user deferral fixture for a task with no open findings"})
+    terminal.wait(lambda text: "Unresolved findings" in terminal.sidebar_text() and
+                  "0 open · 1 deferred" in terminal.sidebar_text() and
+                  task_finding["text"] in terminal.sidebar_text() and "RISK · DEFERRED" in terminal.sidebar_text(),
+                  "deferred-only task keeps its finding visible")
+    assert all(entry["text"] not in terminal.sidebar_text() for entry in fixture_findings
+               if entry["findingID"] != task_finding["findingID"]), "Deferred-only sidebar must stay scoped to the linked task"
+    rpc("update", switch_id, directory, {**task_finding, "status": "resolved",
+        "reason": "Synthetic deferred-only fixture verified"})
+    terminal.wait(lambda text: "0 open · 0 deferred" in terminal.sidebar_text() and
+                  task_finding["text"] not in terminal.sidebar_text(), "resolved deferred finding leaves sidebar")
     print("PASS: task-linked findings follow explicit links; session-only findings remain private to their origin session")
+    print("PASS: deferred-only sidebar stays visible and scoped; resolution hides the finding")
     passed = True
 finally:
     if terminal:

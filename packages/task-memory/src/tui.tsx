@@ -212,25 +212,24 @@ function TaskSidebar(props: { sessionID: string }) {
   const findings = () => latestFindings(view()?.view?.findings ?? [])
   const open = () => findings().filter((finding) => finding.status === "open")
   const deferred = () => findings().filter((finding) => finding.status === "deferred")
+  const unresolved = () => findings().filter((finding) => finding.status !== "resolved")
 
   return <box flexDirection="column" gap={1} paddingBottom={1}>
-    <text fg={ctx.theme.text.base}><b>Open findings</b> · current task/session</text>
+    <text fg={ctx.theme.text.base}><b>Unresolved findings</b> · current task/session</text>
     <Show when={loading() && !view()?.view}><text fg={ctx.theme.text.muted}>Loading…</text></Show>
     <Show when={view()?.error}>
       <text fg={ctx.theme.text.feedback.error.base} wrapMode="word">Unavailable: {short(view()?.error ?? "")}</text>
     </Show>
     <Show when={view()?.view && !view()?.error}>
-      <For each={open().slice(0, 6)} fallback={<text fg={ctx.theme.text.muted}>No open findings for the current task/session.</text>}>
+      <For each={unresolved()} fallback={<text fg={ctx.theme.text.muted}>No unresolved findings for the current task/session.</text>}>
         {(finding) => <box flexDirection="column">
-          <text fg={finding.kind === "bug" ? ctx.theme.text.feedback.error.base : ctx.theme.text.feedback.warning.base}>
-            <b>{findingLabel(finding.kind)}</b>
+          <text fg={finding.status === "deferred" ? ctx.theme.text.muted
+            : finding.kind === "bug" ? ctx.theme.text.feedback.error.base : ctx.theme.text.feedback.warning.base}>
+            <b>{findingLabel(finding.kind)} · {finding.status.toUpperCase()}</b>
           </text>
           <text fg={ctx.theme.text.base} wrapMode="word">{short(finding.text)}</text>
         </box>}
       </For>
-      <Show when={open().length > 6}>
-        <text fg={ctx.theme.text.muted}>+ {open().length - 6} more open findings</text>
-      </Show>
       <text fg={ctx.theme.text.muted}>{open().length} open · {deferred().length} deferred</text>
     </Show>
     <text fg={ctx.theme.text.muted}>/task-memory · full record</text>
