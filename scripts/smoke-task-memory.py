@@ -43,12 +43,14 @@ def api(method, path, body=None, directory=None, expected_error=None):
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
-def rpc(method, session_id, directory, change=None, scope=None):
+def rpc(method, session_id, directory, change=None, scope=None, query=None):
     payload = {"sessionID": session_id}
     if change:
         payload["change"] = change
     if scope:
         payload["scope"] = scope
+    if query:
+        payload["query"] = query
     return api("post", f"/api/rpc/task-memory/{method}", {"input": payload}, directory)["output"]
 
 
@@ -369,12 +371,73 @@ try:
                   "deferred-only task keeps its finding visible")
     assert all(entry["text"] not in terminal.sidebar_text() for entry in fixture_findings
                if entry["findingID"] != task_finding["findingID"]), "Deferred-only sidebar must stay scoped to the linked task"
-    rpc("update", switch_id, directory, {**task_finding, "status": "resolved",
-        "reason": "Synthetic deferred-only fixture verified"})
+    deferred_revisions = [entry for entry in rpc("read", switch_id, directory)["findings"]
+                          if entry["id"] == task_finding["findingID"]]
+    for confirm in (False, True):
+        terminal.command("/task-memory-finding")
+        terminal.wait(lambda text: "Current task/session findings" in text, "deferred finding picker")
+        terminal.send(task_finding["text"].encode())
+        terminal.wait(lambda text: task_finding["text"] in text, "task finding option")
+        terminal.send(b"\r")
+        terminal.wait(lambda text: "Update this finding" in text, "task finding action picker")
+        terminal.send(b"\r")
+        terminal.wait(lambda text: "Finding status" in text, "task finding status picker")
+        terminal.send(b"Drop")
+        terminal.wait(lambda text: "Drop" in text, "drop option")
+        terminal.send(b"\r")
+        terminal.wait(lambda text: "Reason and explicit user request to drop this" in text, "drop reason prompt")
+        terminal.send(b"Synthetic user explicitly cancels this fixture follow-up; it is not fixed\r")
+        terminal.wait(lambda text: "Explicitly drop this finding without marking" in text, "drop confirmation")
+        if confirm:
+            terminal.send(b"Drop finding")
+            terminal.wait(lambda text: "Drop finding" in text, "explicit drop approval option")
+        terminal.send(b"\r")  # The default must cancel, not approve the drop.
+        terminal.wait(lambda text: "Explicitly drop this finding without marking" not in text,
+                      "closed drop confirmation")
+        revisions = [entry for entry in rpc("read", switch_id, directory)["findings"]
+                     if entry["id"] == task_finding["findingID"]]
+        if not confirm:
+            assert revisions == deferred_revisions, "Cancelling a drop must not append or change a finding revision"
+            terminal.wait(lambda text: "0 open · 1 deferred" in terminal.sidebar_text() and
+                          task_finding["text"] in terminal.sidebar_text(), "cancelled drop keeps deferred finding visible")
+    assert len(revisions) == len(deferred_revisions) + 1 and revisions[-1]["status"] == "dropped"
+    terminal.wait(lambda text: "h: history" in text and task_finding["text"] not in text,
+                  "dropped finding absent from active panel")
+    terminal.send(b"h")
+    terminal.wait(lambda text: "Finding history" in text and "RISK · DROPPED" in text and task_finding["text"] in text,
+                  "dropped finding retained in history, not marked resolved")
+    hits = rpc("search", switch_id, directory, query=task_finding["text"])["results"]
+    assert [(hit["id"], hit["status"], hit["taskID"]) for hit in hits if hit["type"] == "finding"] == [
+        (task_finding["findingID"], "dropped", task["taskID"])
+    ], "Explicit search must retain the dropped finding with its task ownership"
+    terminal.send(b"\x1b")
+    terminal.wait(lambda text: "h: history" not in text, "closed dropped finding history")
     terminal.wait(lambda text: "0 open · 0 deferred" in terminal.sidebar_text() and
-                  task_finding["text"] not in terminal.sidebar_text(), "resolved deferred finding leaves sidebar")
+                  task_finding["text"] not in terminal.sidebar_text(), "dropped deferred finding leaves sidebar")
+    terminal.command("/task-memory-finding")
+    terminal.wait(lambda text: "Current task/session findings" in text, "picker retains dropped finding")
+    terminal.send(task_finding["text"].encode())
+    terminal.wait(lambda text: "RISK · dropped:" in text and task_finding["text"] in text, "dropped finding option")
+    terminal.send(b"\r")
+    terminal.wait(lambda text: "Update this finding" in text, "dropped finding action picker")
+    terminal.send(b"\r")
+    terminal.wait(lambda text: "Finding status" in text, "reopen status picker")
+    terminal.send(b"Open / reopen")
+    terminal.wait(lambda text: "Open / reopen" in text, "explicit reopen option")
+    terminal.send(b"\r")
+    terminal.wait(lambda text: "Evidence / reason for opening or reopening" in text, "reopen reason prompt")
+    terminal.send(b"Synthetic user explicitly requests reopening the cancelled fixture follow-up\r")
+    terminal.wait(lambda text: "h: history" in text and task_finding["text"] in text, "reopened finding in active panel")
+    revisions = [entry for entry in rpc("read", switch_id, directory)["findings"]
+                 if entry["id"] == task_finding["findingID"]]
+    assert [entry["status"] for entry in revisions[-3:]] == ["deferred", "dropped", "open"]
+    assert all(entry[key] == deferred_revisions[-1][key] for entry in revisions[-2:]
+               for key in ("id", "text", "kind", "taskID")), "Drop/reopen must keep the original finding and task ownership"
+    terminal.send(b"\x1b")
+    terminal.wait(lambda text: "h: history" not in text and "1 open · 0 deferred" in terminal.sidebar_text() and
+                  task_finding["text"] in terminal.sidebar_text(), "reopened finding returns to its task sidebar")
     print("PASS: task-linked findings follow explicit links; session-only findings remain private to their origin session")
-    print("PASS: deferred-only sidebar stays visible and scoped; resolution hides the finding")
+    print("PASS: deferred finding drop cancels safely, hides active views, retains history/search, and reopens with ownership intact")
     passed = True
 finally:
     if terminal:

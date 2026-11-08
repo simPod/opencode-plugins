@@ -25,7 +25,7 @@ Replace the previous task-memory entry in both files; do not load two copies.
 
 The right-hand sidebar shows **Unresolved findings**: open and explicitly deferred
 bugs, risks, and missing verification, with an **OPEN** or **DEFERRED** status label.
-Resolved findings are hidden. It does not repeat approvals, questions, decisions, or task
+Resolved and dropped findings are hidden. It does not repeat approvals, questions, decisions, or task
 progress already visible in chat. By default, it includes findings first recorded
 in this session or for the current linked task. All unresolved entries are listed;
 long descriptions are shortened. `/task-memory` shows the full text and evidence.
@@ -39,8 +39,13 @@ Each correction appends a revision.
 Resolving a finding needs evidence of a fix or verification; deferring one needs
 explicit user agreement. Resolved entries leave the sidebar but remain in history.
 Deferred entries stay visible as unresolved work. A deferred entry can be reopened.
+Use `dropped` only when the user explicitly cancels a finding's follow-up. Record that
+request in the reason. Dropped does not mean fixed or verified: it hides the finding
+from active displays and automatic reminders but keeps every revision in history and
+the current record in explicit searches. Reopen it only on explicit user request.
 
-Use `/task-memory-finding` to add, correct, resolve, defer, or reopen a finding.
+Use `/task-memory-finding` to add, correct, resolve, defer, drop, or reopen a finding.
+Dropping requires a reason and a separate confirmation; Cancel is the default.
 Use `/task-memory-project` to inspect **all project findings**, or press `p` in the
 panel to switch scope. This explicit view does not change the sidebar or automatic
 agent context. The finding picker also offers an explicit all-project option.
@@ -71,8 +76,8 @@ Search uses case-insensitive literal text, not query syntax. It searches task
 titles, the latest checkpoint's summary and lists, current decision text and
 reasons, questions with their latest answers, and current finding text and reasons.
 Superseded decision revisions, earlier answers, and earlier checkpoints are not
-searched; use `view` for history. Current rejected decisions and resolved or
-deferred findings remain searchable with their actual status.
+searched; use `view` for history. Current rejected decisions and resolved,
+deferred, or dropped findings remain searchable with their actual status.
 
 By default, search covers the linked task and origin-session findings, with the
 same finding visibility as `view`. An unlinked session has no task records in
@@ -109,7 +114,8 @@ change.
 ### Recording updates
 
 The `finding` operation takes `kind` (`bug`, `risk`, `verification`), `status`
-(`open`, `resolved`, `deferred`), `text`, and `reason` (evidence and next action).
+(`open`, `resolved`, `deferred`, `dropped`), `text`, and `reason` (evidence and next action,
+or the explicit user cancellation for a dropped finding).
 New findings must be open. Supply `findingID` to revise an existing finding.
 `expectedRevision` is the number of recorded revisions for that finding; provide
 it to reject stale writes. Terminal dialogs use this check automatically.
@@ -135,7 +141,8 @@ IDs and status, not full history; use the view tool or panel for complete inspec
 Read failures leave the safety instructions active and add an unavailable warning.
 Failed writes remain errors. Do not enter credentials or secrets.
 Previous trial records load with an empty finding list. Upgrade server and terminal
-together; reverting to the older strict schema after storing findings is not supported.
+together before storing dropped findings; older strict schemas cannot read the new
+status. Reverting to a build without `dropped` after storing it is not supported.
 Concurrent location instances use the shared OpenCode server; using multiple private
 servers against the same storage is not supported by this trial.
 
@@ -145,6 +152,8 @@ records remain in plugin storage.
 See [the architecture decision](../../docs/adr/0001-persistent-task-memory.md).
 The [retrieval interface decision](../../docs/adr/0002-bounded-memory-retrieval.md)
 records the search contract and its limits.
+The [dropped finding decision](../../docs/adr/0003-dropped-findings.md) records
+cancellation semantics and the coordinated deployment requirement.
 
 ## Local checks
 
@@ -157,7 +166,8 @@ The smoke check needs the installed trial and a linked `SESSION_ID`. It makes no
 model requests, creates its own temporary session, and keeps the test task as history.
 Successful checks mark it completed; failed checks keep it active. It checks sidebar
 placement, lists longer than six findings, open/deferred labels, deferred-only lists,
-resolution, live updates, narrow-terminal fallback, session isolation, explicit project
-inspection, task-link sharing, panel rendering, and finding dialog submissions.
+resolution, cancelled/confirmed drop, dropped history/search, explicit reopening,
+live updates, narrow-terminal fallback, session isolation, explicit project inspection,
+task-link sharing, panel rendering, and finding dialog submissions.
 It does not check every task-editing dialog submission, live model-context
 injection, or actual compaction.

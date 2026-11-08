@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert"
 import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import { findingsContext, latestDecisions, latestFindings, Memory, taskContext, type Storage } from "./memory.js"
-import type { Change, State, Task } from "./schema.js"
+import { SearchResult, type Change, type State, type Task } from "./schema.js"
 
 class DurableStorage implements Storage {
   private readonly values = new Map<string, State>()
@@ -542,6 +542,60 @@ test("preserves findings across completion and revisions without leaking them to
     operation: "finding", findingID: bug.id, kind: "bug", status: "resolved", text: bug.text, reason: " ",
   }))
   assert.deepEqual(storage.snapshot(), before)
+})
+
+test("drops cancelled follow-up without calling it fixed, losing history, or reviving reminders", async () => {
+  const { memory, storage, projectID } = fixture()
+  const created = await memory.update("owner", { operation: "create", title: "Continue the active work" })
+  assert(created.task)
+  const taskID = created.task.id
+  const cancelled = { operation: "finding", kind: "risk", text: "Cancelled backup investigation" } as const
+  const recorded = await memory.update("owner", { ...cancelled, status: "open", reason: "Inspect the missing backup" })
+  const finding = recorded.findings[0]
+  assert(finding)
+  await memory.update("owner", { ...cancelled, findingID: finding.id, status: "deferred", reason: "User deferred investigation" })
+  await memory.update("owner", {
+    operation: "finding", kind: "verification", status: "open", text: "Verify the current release", reason: "Release verification remains requested",
+  })
+  await memory.update("owner", {
+    operation: "finding", kind: "risk", status: "open", text: "Separate follow-up", reason: "Not cancelled",
+  })
+  const separate = (await memory.view("owner")).findings.at(-1)
+  assert(separate)
+  await memory.update("owner", {
+    operation: "finding", findingID: separate.id, kind: separate.kind, text: separate.text,
+    status: "deferred", reason: "User deferred this separate follow-up",
+  })
+  await memory.update("editor", { ...cancelled, findingID: finding.id, expectedRevision: 2,
+    status: "dropped", reason: "User explicitly cancelled backup follow-up; not verified or fixed" })
+
+  const fresh = new Memory(storage, projectID)
+  const view = await fresh.view("owner")
+  const revisions = view.findings.filter(({ id }) => id === finding.id)
+  assert.deepEqual(revisions.map(({ status }) => status), ["open", "deferred", "dropped"])
+  assert(revisions.every((revision) => revision.taskID === taskID))
+  assert.equal(revisions[0]?.reason, "Inspect the missing backup")
+  assert.equal(revisions.at(-1)?.sessionID, "editor")
+  const context = findingsContext(view.findings)
+  assert.match(context, /Open findings: 1/)
+  assert.match(context, /Explicitly deferred findings: 1/)
+  assert.match(context, /Verify the current release/)
+  assert.match(context, /Separate follow-up/)
+  assert.doesNotMatch(context, /Cancelled backup investigation|Inspect the missing backup/)
+  const search = SearchResult.parse(await fresh.search("owner", { query: cancelled.text }))
+  assert.deepEqual(search.results.map(({ id, status }) => ({ id, status })), [{ id: finding.id, status: "dropped" }])
+  assert.deepEqual((await fresh.view("editor")).findings, [], "Revision authorship must not change origin scope")
+
+  const before = storage.snapshot()
+  await assert.rejects(fresh.update("owner", { ...cancelled, status: "dropped", reason: "No existing finding" }), /New findings must be open/)
+  await assert.rejects(async () => fresh.update("owner", { ...cancelled, findingID: finding.id, status: "dropped", reason: " " }))
+  assert.deepEqual(storage.snapshot(), before)
+  await fresh.update("owner", { ...cancelled, findingID: finding.id, expectedRevision: 3,
+    status: "open", reason: "User explicitly requested the backup investigation again" })
+  const reopened = await new Memory(storage, projectID).view("owner")
+  assert.deepEqual(reopened.findings.filter(({ id }) => id === finding.id).map(({ status }) => status),
+    ["open", "deferred", "dropped", "open"])
+  assert.match(findingsContext(reopened.findings), /risk: Cancelled backup investigation/)
 })
 
 test("loads previous trial records and preserves them when findings are first added", async () => {

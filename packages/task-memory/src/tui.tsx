@@ -106,9 +106,9 @@ function TaskPanel(props: { panel: PanelInput }) {
           <For each={findings().filter((finding) => finding.status === "deferred")} fallback={
             <text fg={ctx.theme.text.muted}>No deferred findings recorded {emptyScope()}.</text>
           }>{(finding) => <FindingRecord finding={finding} origin={origin(finding)} />}</For>
-          <text fg={ctx.theme.text.muted}>/task-memory-finding · record, edit, resolve, defer, or reopen</text>
+          <text fg={ctx.theme.text.muted}>/task-memory-finding · record, edit, resolve, defer, drop, or reopen</text>
           <Show when={history()}>
-            <text><b>Finding history</b> · all revisions, including resolved findings</text>
+            <text><b>Finding history</b> · all revisions, including resolved and dropped findings</text>
             <For each={[...(view()?.view?.findings ?? [])].reverse()} fallback={<text fg={ctx.theme.text.muted}>No finding history recorded {emptyScope()}.</text>}>
               {(finding) => <FindingRecord finding={finding} origin={origin(finding)} />}
             </For>
@@ -212,7 +212,7 @@ function TaskSidebar(props: { sessionID: string }) {
   const findings = () => latestFindings(view()?.view?.findings ?? [])
   const open = () => findings().filter((finding) => finding.status === "open")
   const deferred = () => findings().filter((finding) => finding.status === "deferred")
-  const unresolved = () => findings().filter((finding) => finding.status !== "resolved")
+  const unresolved = () => findings().filter((finding) => finding.status === "open" || finding.status === "deferred")
 
   return <box flexDirection="column" gap={1} paddingBottom={1}>
     <text fg={ctx.theme.text.base}><b>Unresolved findings</b> · current task/session</text>
@@ -302,6 +302,7 @@ export default Plugin.define({
               { title: "Open / reopen", value: "open" as const, description: "Keep this follow-up open in its original task/session" },
               { title: "Resolve", value: "resolved" as const, description: "Requires evidence that the issue or verification gap is closed" },
               { title: "Defer", value: "deferred" as const, description: "Requires a reason and explicit approval; this does not resolve the finding" },
+              { title: "Drop", value: "dropped" as const, description: "Cancel follow-up by explicit user request; hide active displays, retain history, not a fix" },
             ] })
             if (!next) return
             status = next
@@ -323,7 +324,8 @@ export default Plugin.define({
             const title = status === "resolved"
               ? "Evidence that closes this finding (verification gaps require actual verification)"
               : status === "deferred" ? "Reason and explicit approval to defer this finding"
-                : action === "status" ? "Evidence / reason for opening or reopening this finding"
+                : status === "dropped" ? "Reason and explicit user request to drop this finding"
+                  : action === "status" ? "Evidence / reason for opening or reopening this finding"
                   : existing ? "Evidence / reason — leave empty to keep it" : "Evidence / reason (state what is not verified)"
             const value = await ctx.ui.dialog.prompt({ title, placeholder: existing?.reason })
             if (value === undefined) return
@@ -332,10 +334,12 @@ export default Plugin.define({
           }
           if (!kind || !text || !reason) return
           if (status !== "open") {
-            const confirmed = await ctx.ui.dialog.select({ title: status === "resolved" ? "Approve resolution with the recorded evidence?" : "Explicitly approve deferral?", options: [
+            const confirmed = await ctx.ui.dialog.select({ title: status === "resolved" ? "Approve resolution with the recorded evidence?"
+              : status === "dropped" ? "Explicitly drop this finding without marking it fixed?" : "Explicitly approve deferral?", options: [
               { title: "Cancel — keep the current finding", value: "cancel" },
-              { title: status === "resolved" ? "Approve resolution" : "Approve deferral", value: "approve",
-                description: status === "resolved" ? "Remove from open findings; retain the full history" : "Keep as deferred; this is not resolved" },
+              { title: status === "resolved" ? "Approve resolution" : status === "dropped" ? "Drop finding" : "Approve deferral", value: "approve",
+                description: status === "resolved" ? "Remove from open findings; retain the full history"
+                  : status === "dropped" ? "Hide active displays and reminders; retain history; not fixed" : "Keep as deferred; this is not resolved" },
             ] })
             if (confirmed !== "approve") return
           }

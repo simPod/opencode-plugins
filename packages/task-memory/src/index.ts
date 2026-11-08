@@ -15,8 +15,9 @@ const instructions = [
   "Before recording a finding, inspect task_memory_view and revise an existing matching finding instead of creating a duplicate.",
   "Findings belong to the project and survive task completion and new sessions. Never clear them merely because implementation is finished.",
   "Default finding reads and automatic context show only the linked task and origin session. Use scope: project only for explicit project-wide inspection.",
-  "Resolve a finding only with evidence that it was fixed or verified. Defer it only when the user explicitly agrees. Reopen it if still unresolved.",
-  "Open findings are not authorization to perform unrelated work. Keep them visible in handoffs until resolved or explicitly deferred.",
+  "Resolve a finding only with evidence that it was fixed or verified. Defer it only when the user explicitly agrees.",
+  "Drop a finding only when the user explicitly cancels its follow-up. Record that request in the reason; dropped does not mean fixed. Reopen a dropped finding only on explicit user request.",
+  "Open findings are not authorization to perform unrelated work. Keep them visible in handoffs until resolved, explicitly deferred, or explicitly dropped.",
   "Before work that depends on an unanswered blocking question, stop and ask under **Your Input Needed**.",
   "A question-only user request is not permission to create or update task records.",
 ].join("\n")
@@ -98,7 +99,7 @@ export default Plugin.define({
       editor.add({
         name: "search",
         description: "Read-only case-insensitive literal search of current effective task titles, latest checkpoints, decisions, " +
-          "questions with latest answers, and findings. Defaults to the linked task and origin-session findings. " +
+          "questions with latest answers, and findings (including resolved and dropped). Defaults to the linked task and origin-session findings. " +
           "Use scope: project explicitly to search older tasks in the same project. Returns bounded excerpts, record IDs, " +
           "task IDs and current statuses; inspect full records with view before relying on them. Does not link tasks. " +
           "Query: 1–200 characters; limit: 1–20 (default 10). hasMore means narrow the query or inspect the matching task.",
@@ -111,7 +112,8 @@ export default Plugin.define({
       editor.add({
         name: "update",
         description: "Record/revise a project finding, create/link a task, record/revise a decision, ask/answer a question, or append a checkpoint. " +
-          "Findings: kind bug/risk/verification; status open/resolved/deferred; reason records evidence or explicit user deferral. " +
+          "Findings: kind bug/risk/verification; status open/resolved/deferred/dropped; reason records evidence or explicit user deferral/cancellation. " +
+          "Drop only on explicit user cancellation: hides active displays/reminders, not a fix; history/search remain. Reopen dropped only on explicit request. " +
           "New findings must be open. findingID revises an existing finding; omit it for a new one. Findings need no linked task. " +
           "Use expectedRevision (the finding's revision count from view) to reject stale updates. " +
           "Use explicit user answers and supported decisions only. History is preserved. Requires a linked task except " +

@@ -6,7 +6,7 @@ const items = z.array(text).max(30)
 const origin = { at: z.string(), sessionID: id }
 
 export const FindingKind = z.enum(["bug", "risk", "verification"])
-export const FindingStatus = z.enum(["open", "resolved", "deferred"])
+export const FindingStatus = z.enum(["open", "resolved", "deferred", "dropped"])
 export const FindingScope = z.enum(["current", "project"])
 export type FindingScope = z.infer<typeof FindingScope>
 const findingFields = { kind: FindingKind, status: FindingStatus, text, reason: text }
@@ -126,7 +126,7 @@ export const SearchHit = z.strictObject({
   taskID: id.nullable(),
   taskTitle: z.string().max(240).nullable(),
   taskStatus: z.enum(["active", "completed"]).nullable(),
-  status: z.enum(["active", "completed", "accepted", "rejected", "open", "blocking", "answered", "resolved", "deferred"]),
+  status: z.enum(["active", "completed", "accepted", "rejected", "open", "blocking", "answered", "resolved", "deferred", "dropped"]),
   at: z.string(),
   excerpt: z.string().max(320),
 })
