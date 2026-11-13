@@ -54,6 +54,9 @@ Ask the agent to create a task for substantial work, or use `/task-memory-new`.
 Use `/task-memory-link` to connect another session in the same project to that task.
 A new session is not linked automatically. Worktrees of the same project can share
 task records; unrelated projects cannot.
+If OpenCode assigns another project ID to the same checkout, access is allowed
+only when that ID's saved worktree inventory includes the plugin's exact canonical
+checkout. Records keep their existing project storage key; they are not migrated or merged.
 
 The terminal also provides `/task-memory-decision`, `/task-memory-question`,
 `/task-memory-answer`, and `/task-memory-checkpoint`. The panel keeps answered

@@ -2,6 +2,7 @@ import { Plugin, usePlugin } from "@opencode/plugin/tui"
 import type { PanelInput } from "@opencode/plugin/tui/context"
 import { createResource, createSignal, For, Show, onCleanup, type Accessor } from "solid-js"
 import { currentStatus, latestDecisions, latestFindings } from "./memory.js"
+import { errorMessage } from "./error-message.js"
 import { TaskMemory } from "./rpc.js"
 import type { Change, Finding, FindingScope, Task, View } from "./schema.js"
 
@@ -42,12 +43,15 @@ function useTaskView(sessionID: Accessor<string>, scope: Accessor<FindingScope> 
         if (!location) throw new Error("Session information is still loading.")
         return { ...identity, view: await rpc.read({ sessionID, scope }, { location }) }
       } catch (error) {
-        return { ...identity, error: error instanceof Error ? error.message : String(error) }
+        return { ...identity, error: errorMessage(error) }
       }
     },
   )
   const stop = rpc.events.on("updated", (event) => {
-    if (event.data.projectID === ctx.data.session.get(sessionID())?.projectID) setRevision((value) => value + 1)
+    const projectID = ctx.data.session.get(sessionID())?.projectID
+    const canonical = projectID ? ctx.data.project.get(projectID)?.canonical : undefined
+    if (event.data.projectID === projectID || canonical &&
+      canonical === ctx.data.project.get(event.data.projectID)?.canonical) setRevision((value) => value + 1)
   })
   onCleanup(stop)
   return {
@@ -446,7 +450,7 @@ export default Plugin.define({
       slash: { name: action.name }, enabled: () => ctx.ui.router.current().type === "session",
       run: async () => {
         try { await action.run() } catch (error) {
-          ctx.ui.toast.show({ message: error instanceof Error ? error.message : String(error), variant: "error" })
+          ctx.ui.toast.show({ message: errorMessage(error), variant: "error" })
         }
       },
     })) }))
