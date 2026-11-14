@@ -16,7 +16,7 @@
     "build": "bun build.ts",
     "check": "bun run typecheck && bun run test",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test --conditions=browser --preload @opentui/solid/preload"
   },
   "dependencies": {
     "zod": "4.3.6"
