@@ -4,7 +4,6 @@ import { createResource, createSignal, For, Show, onCleanup, type Accessor } fro
 import { currentStatus, latestDecisions, latestFindings } from "./memory.js"
 import { errorMessage } from "./error-message.js"
 import { TaskMemory } from "./rpc.js"
-import { TaskSidebarSummary } from "./sidebar.js"
 import type { Change, Finding, FindingScope, Task, View } from "./schema.js"
 
 const panelName = "task-memory.overview"
@@ -220,9 +219,6 @@ function TaskSidebar(props: { sessionID: string }) {
   const unresolved = () => findings().filter((finding) => finding.status === "open" || finding.status === "deferred")
 
   return <box flexDirection="column" gap={1} paddingBottom={1}>
-    <Show when={view()?.view && !view()?.error}>
-      <TaskSidebarSummary task={view()?.view?.task} />
-    </Show>
     <text fg={ctx.theme.text.base}><b>Unresolved findings</b> · current task/session</text>
     <Show when={loading() && !view()?.view}><text fg={ctx.theme.text.muted}>Loading…</text></Show>
     <Show when={view()?.error}>
