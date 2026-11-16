@@ -195,6 +195,7 @@ try:
     assert "BUG · OPEN" in terminal.sidebar_text() and "RISK · OPEN" in terminal.sidebar_text()
     assert "h: history" not in terminal.text(), "The summary must not require opening the full panel"
     assert all(value not in terminal.sidebar_text() for value in (
+        "Current task", "Task: Task memory smoke check", "Status:", "Latest checkpoint:",
         "Checkpoint:", "Needs input:", "Questions:", "Accepted:", "Rejected:", "Smoke-test question",
     )), "The sidebar must show findings, not duplicate the task conversation"
     rpc("update", smoke_id, directory, {
