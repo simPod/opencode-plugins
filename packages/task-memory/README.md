@@ -30,6 +30,10 @@ in this session or for the current linked task. Long lists are abbreviated;
 `/task-memory` shows the relevant findings and evidence. The host hides the sidebar
 on narrow terminals.
 
+Click **Copy ID** next to a finding to copy its full ID. If you use the keyboard
+or the sidebar is hidden on a narrow terminal, use `/task-memory-copy-id` and
+select a finding.
+
 Findings are stored by project with their original session and optional task.
 They survive task completion. Explicitly linked sessions share task findings;
 unlinked sessions see only findings originally recorded in that session.

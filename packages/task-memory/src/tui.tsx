@@ -1,5 +1,6 @@
 import { Plugin, usePlugin } from "@opencode/plugin/tui"
 import type { PanelInput } from "@opencode/plugin/tui/context"
+import { createClipboard, createHostClipboard, createRendererClipboardAdapter, MouseButton } from "@opentui/core"
 import { createResource, createSignal, For, Show, onCleanup, type Accessor } from "solid-js"
 import { currentStatus, latestDecisions, latestFindings } from "./memory.js"
 import { TaskMemory } from "./rpc.js"
@@ -8,6 +9,8 @@ import type { Change, Finding, FindingScope, Task, View } from "./schema.js"
 const panelName = "task-memory.overview"
 const projectPanelName = "task-memory.project"
 const findingLabel = (kind: Finding["kind"]) => kind === "verification" ? "NOT VERIFIED" : kind.toUpperCase()
+const unresolvedFindings = (findings: readonly Finding[]) =>
+  latestFindings(findings).filter((finding) => finding.status === "open" || finding.status === "deferred")
 
 function FindingRecord(props: { finding: Finding; origin: Finding }) {
   const ctx = usePlugin()
@@ -205,7 +208,7 @@ function TaskStatus(props: { sessionID: string }) {
   }</Show>
 }
 
-function TaskSidebar(props: { sessionID: string }) {
+function TaskSidebar(props: { sessionID: string; copyFindingID: (id: string) => Promise<void> }) {
   const ctx = usePlugin()
   const { view, loading } = useTaskView(() => props.sessionID)
   const short = (text: string, limit = 160) => text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text
@@ -222,9 +225,16 @@ function TaskSidebar(props: { sessionID: string }) {
     <Show when={view()?.view && !view()?.error}>
       <For each={open().slice(0, 6)} fallback={<text fg={ctx.theme.text.muted}>No open findings for the current task/session.</text>}>
         {(finding) => <box flexDirection="column">
-          <text fg={finding.kind === "bug" ? ctx.theme.text.feedback.error.base : ctx.theme.text.feedback.warning.base}>
-            <b>{findingLabel(finding.kind)}</b>
-          </text>
+          <box flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={1}>
+            <text fg={finding.kind === "bug" ? ctx.theme.text.feedback.error.base : ctx.theme.text.feedback.warning.base}>
+              <b>{findingLabel(finding.kind)}</b>
+            </text>
+            <text fg={ctx.theme.text.base} flexShrink={0} selectable={false} onMouseUp={(event) => {
+              if (event.button !== MouseButton.LEFT || event.isDragging) return
+              event.stopPropagation()
+              void props.copyFindingID(finding.id)
+            }}><u>Copy ID</u></text>
+          </box>
           <text fg={ctx.theme.text.base} wrapMode="word">{short(finding.text)}</text>
         </box>}
       </For>
@@ -241,6 +251,18 @@ export default Plugin.define({
   id: "task-memory.tui",
   setup(ctx) {
     const rpc = ctx.client.rpc(TaskMemory)
+    const clipboard = createClipboard({ host: createHostClipboard(), terminal: createRendererClipboardAdapter(ctx.renderer) })
+    const copyFindingID = async (id: string) => {
+      try {
+        const result = await clipboard.writeText(id, { destination: "best-available" })
+        if (result.host.status !== "written" && result.terminal.status !== "attempted") {
+          throw new Error("Clipboard is unavailable")
+        }
+        ctx.ui.toast.show({ message: "Finding ID copied", variant: "success" })
+      } catch {
+        ctx.ui.toast.show({ message: "Could not copy the finding ID. Use /task-memory to see it.", variant: "error" })
+      }
+    }
     const location = (id: string) => {
       const session = ctx.data.session.get(id)
       if (!session) throw new Error("Session information is still loading.")
@@ -269,6 +291,22 @@ export default Plugin.define({
     const actions: Array<{ name: string; title: string; run: () => Promise<void> | void }> = [
       { name: "task-memory", title: "Open task memory", run: () => { show() } },
       { name: "task-memory-project", title: "Open all project findings", run: () => { show("project") } },
+      {
+        name: "task-memory-copy-id", title: "Copy a finding ID",
+        run: async () => {
+          const id = sessionID()
+          const view = await rpc.read({ sessionID: id }, { location: location(id) })
+          const findings = unresolvedFindings(view.findings)
+          if (findings.length === 0) {
+            ctx.ui.toast.show({ message: "No unresolved findings for the current task/session." })
+            return
+          }
+          const selected = await ctx.ui.dialog.select({ title: "Copy a finding ID", options: findings.map((finding) => ({
+            title: `${findingLabel(finding.kind)} · ${finding.status}: ${finding.text}`, value: finding.id,
+          })) })
+          if (selected) await copyFindingID(selected)
+        },
+      },
       {
         name: "task-memory-finding", title: "Record or update a project finding",
         run: async () => {
@@ -451,7 +489,8 @@ export default Plugin.define({
       <Show when={panel.name === panelName || panel.name === projectPanelName}><TaskPanel panel={panel} /></Show>
     ) })
     const status = ctx.ui.slot({ append: "session.composer.top", render: (input) => <TaskStatus sessionID={input.sessionID} /> })
-    const sidebar = ctx.ui.slot({ prepend: "sidebar.content", render: (input) => <TaskSidebar sessionID={input.sessionID} /> })
-    return () => { panel(); status(); sidebar() }
+    const sidebar = ctx.ui.slot({ prepend: "sidebar.content", render: (input) =>
+      <TaskSidebar sessionID={input.sessionID} copyFindingID={copyFindingID} /> })
+    return async () => { panel(); status(); sidebar(); await clipboard.dispose() }
   },
 })
