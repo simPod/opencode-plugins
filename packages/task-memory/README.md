@@ -29,7 +29,9 @@ Resolved and dropped findings are hidden. It does not repeat approvals, question
 progress already visible in chat. By default, it includes findings first recorded
 in this session or for the current linked task. All unresolved entries are listed;
 long descriptions are shortened. `/task-memory` shows the full text and evidence.
-The host hides the sidebar on narrow terminals.
+Click **Copy ID** next to a finding to copy its full ID. If you use the keyboard
+or the sidebar is hidden on a narrow terminal, use `/task-memory-copy-id` and
+select a finding.
 
 Findings are stored by project with their original session and optional task.
 They survive task completion. Explicitly linked sessions share task findings;
