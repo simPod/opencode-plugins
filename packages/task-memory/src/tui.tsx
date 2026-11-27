@@ -221,7 +221,16 @@ function TaskSidebar(props: { sessionID: string; copyFindingID: (id: string) => 
   const deferred = () => findings().filter((finding) => finding.status === "deferred")
 
   return <box flexDirection="column" gap={1} paddingBottom={1}>
-    <text fg={ctx.theme.text.base}><b>Unresolved findings</b> · current task/session</text>
+    <box flexDirection="row" alignItems="flex-start" columnGap={1}>
+      <text fg={ctx.theme.text.base} flexGrow={1} flexShrink={1} minWidth={0} wrapMode="word">
+        <b>Unresolved findings</b> · task/session
+      </text>
+      <text fg={ctx.theme.text.base} flexShrink={0} selectable={false} onMouseUp={(event) => {
+        if (event.button !== MouseButton.LEFT || event.isDragging) return
+        event.stopPropagation()
+        void ctx.keymap.dispatch("session.copy.id")
+      }}><u>Copy ID</u></text>
+    </box>
     <Show when={loading() && !view()?.view}><text fg={ctx.theme.text.muted}>Loading…</text></Show>
     <Show when={view()?.error}>
       <text fg={ctx.theme.text.feedback.error.base} wrapMode="word">Unavailable: {short(view()?.error ?? "")}</text>
