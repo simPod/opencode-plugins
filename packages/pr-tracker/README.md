@@ -34,9 +34,9 @@ tie, stack leaders come before standalone requests. All other ties keep
 their existing order.
 
 Click `[]` on a GitHub PR or GitLab MR in the active session to ask its
-agent to merge that request. The message includes the full URL. OpenCode
-queues the message if the agent is busy. The agent handles the repository's
-merge checks; the tracker only sends the message.
+agent to merge that request. The message includes the full URL and uses
+OpenCode's Steer delivery. A busy agent gets the message before its next
+model call. The agent handles the repository's merge checks.
 
 If your terminal font does not render the merge icon, set the plugin option
 `mergeButton` to `"text"` to show `[Merge]` instead.

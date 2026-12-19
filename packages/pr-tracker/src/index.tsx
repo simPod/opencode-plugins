@@ -77,7 +77,7 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
     const number = requestNumber()
 
     try {
-      await props.context.client.session.prompt({ sessionID: props.sessionID, text: `merge ${url}`, delivery: "queue" })
+      await props.context.client.session.prompt({ sessionID: props.sessionID, text: `merge ${url}`, delivery: "steer" })
       props.context.ui.toast.show({ message: `Asked the agent to merge ${number}.`, variant: "success" })
     } catch {
       props.context.ui.toast.show({ message: `Could not ask the agent to merge ${number}.`, variant: "error" })
