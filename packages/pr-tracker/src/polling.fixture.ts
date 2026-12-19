@@ -152,13 +152,12 @@ try {
   hasConflicts = false
   isApproved = false
   openThreads = undefined
-  setStore("roots", "A", [standalone.url, a.url])
   await advance(45_000)
   assert.match(view.captureCharFrame(), /● ≡1 !1 Session A *\n– !3 Standalone MR/)
 
   stack = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /– !3 Standalone MR *\n● !1 Session A/)
+  assert.match(view.captureCharFrame(), /● !1 Session A *\n– !3 Standalone MR/)
 
   refreshFails = true
   await advance(60_000)
@@ -167,6 +166,14 @@ try {
   refreshFails = false
   await advance(30_000)
   assert.match(view.captureCharFrame(), /2 MRs · now/)
+
+  setStore("roots", "A", [standalone.url, a.url])
+  stack = { position: 1, remaining: 0 }
+  await advance(45_000)
+  assert.match(view.captureCharFrame(), /● ≡1 !1 Session A.*\n– !3 Standalone MR/)
+  stack = undefined
+  await advance(45_000)
+  assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n● !1 Session A/)
 
   lookups.length = 0
   setRoute({ type: "session", sessionID: "B" })
