@@ -33,6 +33,14 @@ group, requests with confirmed merge conflicts appear last. If those criteria
 tie, stack leaders come before standalone requests. All other ties keep
 their existing order.
 
+Click `[]` on a GitLab MR in the active session to ask its agent to merge
+that MR. The message includes the full GitLab URL. OpenCode queues the
+message if the agent is busy. The agent handles the repository's merge
+checks; the tracker only sends the message.
+
+If your terminal font does not render the merge icon, set the plugin option
+`mergeButton` to `"text"` to show `[Merge]` instead.
+
 The plugin adopts pull requests from successful `gh pr create`, `gh pr edit`,
 and `gh api repos/<owner>/<repo>/pulls/<number>` commands, and merge requests from
 successful `glab mr create`, `glab mr update`, and `glab api` PUT updates to

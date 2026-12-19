@@ -45,6 +45,7 @@ const metadata = [
 type Sidebar = (props: { sessionID: string }) => ReturnType<Parameters<Plugin.Context["ui"]["slot"]>[0]["render"]>
 let sidebar: Sidebar | undefined
 const context = {
+  options: {},
   location: { directory: "/example/root" },
   storage: {
     memory: () => [store, (mutate: (draft: typeof store) => void) => setStore(produce(mutate))],

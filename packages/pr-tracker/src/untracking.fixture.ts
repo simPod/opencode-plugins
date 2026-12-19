@@ -81,6 +81,7 @@ const acknowledgements: {
 
 const [memory, setMemory] = createStore({ roots: {}, prs: {}, rootIDs: {} })
 const context = {
+  options: {},
   storage: {
     memory: () => [memory, (mutate: (draft: typeof memory) => void) => setMemory(produce(mutate))],
     store: () => [durable, async (mutate: (draft: Durable) => void) => setDurable(produce(mutate))],

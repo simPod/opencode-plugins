@@ -46,16 +46,21 @@ const { default: plugin } = await import("./index")
 const [route, setRoute] = createSignal<ReturnType<Plugin.Context["ui"]["router"]["current"]>>({ type: "session", sessionID: "A" })
 type Sidebar = (props: { sessionID: string }) => ReturnType<Parameters<Plugin.Context["ui"]["slot"]>[0]["render"]>
 let sidebar: Sidebar | undefined
+const prompts: Parameters<Plugin.Context["client"]["session"]["prompt"]>[0][] = []
 
 // Supply the host APIs used by this plugin; rendering and reactive ownership stay real.
 const context = {
+  options: {},
   location: { directory: "/example/widget" },
   storage: {
     memory: () => [store, (mutate: (draft: typeof store) => void) => setStore(produce(mutate))],
     store: () => [{ roots: {} }, async () => {}],
   },
   keymap: { layer: () => {} },
-  client: { rpc: () => ({ events: { on: () => () => {} }, completeUntrack: async () => ({ accepted: true }) }) },
+  client: {
+    rpc: () => ({ events: { on: () => () => {} }, completeUntrack: async () => ({ accepted: true }) }),
+    session: { prompt: async (input: (typeof prompts)[number]) => { prompts.push(input) } },
+  },
   data: {
     on: () => () => {},
     session: {
@@ -66,6 +71,7 @@ const context = {
   },
   ui: {
     router: { current: route },
+    toast: { show: () => {} },
     slot: (claim: Parameters<Plugin.Context["ui"]["slot"]>[0]) => {
       assert(claim.append === "sidebar.content")
       sidebar = claim.render
@@ -98,7 +104,9 @@ Object.defineProperty(globalThis, "clearInterval", { value: (handle?: ReturnType
 const unload = await plugin.setup(context)
 assert(sidebar !== undefined)
 const renderSidebar = sidebar
-const view = await testRender(() => [renderSidebar({ sessionID: "A" }), renderSidebar({ sessionID: "B" })], { width: 30, height: 12 })
+const view = await testRender(() => [renderSidebar({ sessionID: "A" }), renderSidebar({ sessionID: "B" })], {
+  width: 34, height: 12, useMouse: true,
+})
 async function advance(milliseconds: number) {
   const target = now + milliseconds
   while (true) {
@@ -118,6 +126,19 @@ try {
   await advance(0)
   assert.match(view.captureCharFrame(), /2 MRs · now/)
   assert.match(view.captureCharFrame(), /◌ ◇ !1 Session A/)
+  const rows = view.captureCharFrame().split("\n")
+  const y = rows.findIndex((row) => row.includes("!1 Session A"))
+  assert(y >= 0)
+  const x = rows[y]?.indexOf("[]") ?? -1
+  assert(x >= 0, "the current MR row has a merge button")
+  assert(!rows.find((row) => row.includes("!2 Session B"))?.includes("[]"))
+  const spawn = spyOn(Bun, "spawn").mockImplementation(() => assert.fail("Merge should not open the browser"))
+  try {
+    await view.mockMouse.click(x + 1, y)
+    assert.deepEqual(prompts, [{ sessionID: "A", text: `merge ${a.url}`, delivery: "queue" }])
+  } finally {
+    spawn.mockRestore()
+  }
   lookups.length = 0
   conclusion = "FAILURE"
   hasConflicts = true
@@ -132,7 +153,7 @@ try {
   assert(!lookups.includes(undefined), "poll only requests linked to the active session family")
   assert(lookups.includes(a.url), "refresh the active session's saved MR")
   assert(!lookups.includes(b.url), "do not poll a mounted background session")
-  assert.match(view.captureCharFrame(), /– !3 Standalone MR *\n× ⚠ ◇ ≡4 ✉12 ✓ !1 Session A/)
+  assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n× ⚠ ◇ ≡4 ✉12 ✓ !1 Session A/)
 
   conclusion = "SUCCESS"
   stack = { remaining: 2 }
@@ -142,22 +163,22 @@ try {
   stack = { position: 1, remaining: 0 }
   standaloneStack = { position: 2, remaining: 1 }
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A *\n– ≡2 !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A.*\n– ≡2 !3 Standalone MR/)
 
   standaloneStack = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /– !3 Standalone MR *\n● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A/)
+  assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A/)
 
   isDraft = false
   hasConflicts = false
   isApproved = false
   openThreads = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ≡1 !1 Session A *\n– !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /● ≡1 !1 Session A.*\n– !3 Standalone MR/)
 
   stack = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● !1 Session A *\n– !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /● !1 Session A.*\n– !3 Standalone MR/)
 
   refreshFails = true
   await advance(60_000)

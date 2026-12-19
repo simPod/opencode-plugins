@@ -61,9 +61,26 @@ function lastChecked(prs: RequestSnapshot[], now: number) {
   return `${Math.floor(seconds / 86400)}d ago`
 }
 
-function PrRow(props: { context: Plugin.Context; pr: Pr }) {
+function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
   const [hovered, setHovered] = createSignal(false)
+  const [mergeHovered, setMergeHovered] = createSignal(false)
   const ci = () => CI_INDICATORS[checkStatus(props.pr)]
+  const mergeUrl = () => props.pr.provider === "gitlab" ? canonicalRequestUrl(props.pr.url) : undefined
+  const isActive = () => {
+    const route = props.context.ui.router.current()
+    return route.type === "session" && route.sessionID === props.sessionID
+  }
+  const requestMerge = async () => {
+    const url = mergeUrl()
+    if (!url || !isActive()) return
+
+    try {
+      await props.context.client.session.prompt({ sessionID: props.sessionID, text: `merge ${url}`, delivery: "queue" })
+      props.context.ui.toast.show({ message: `Asked the agent to merge !${props.pr.number}.`, variant: "success" })
+    } catch {
+      props.context.ui.toast.show({ message: `Could not ask the agent to merge !${props.pr.number}.`, variant: "error" })
+    }
+  }
   const indicators = createMemo(() => {
     const pr = props.pr
     const items: { text: string; color?: string }[] = []
@@ -99,6 +116,22 @@ function PrRow(props: { context: Plugin.Context; pr: Pr }) {
         </span>{" "}
         {props.pr.title}
       </text>
+      {mergeUrl() && isActive() && (
+        <text
+          fg={mergeHovered() ? props.context.theme.text.base : props.context.theme.text.muted}
+          flexShrink={0}
+          selectable={false}
+          wrapMode="none"
+          onMouseOver={() => setMergeHovered(true)}
+          onMouseOut={() => setMergeHovered(false)}
+          onMouseUp={(event) => {
+            event.stopPropagation()
+            if (event.button === 0 && !event.isDragging) void requestMerge()
+          }}
+        >
+          [{props.context.options.mergeButton === "text" ? "Merge" : ""}]
+        </text>
+      )}
     </box>
   )
 }
@@ -495,7 +528,7 @@ export default Plugin.define({
                   <span style={{ fg: context.theme.text.muted }}> · {lastChecked(list(), now())}</span>
                 </text>
                 {list().map((pr) => (
-                  <PrRow context={context} pr={pr} />
+                  <PrRow context={context} pr={pr} sessionID={props.sessionID} />
                 ))}
               </box>
             ) : undefined}
