@@ -65,7 +65,8 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
   const [hovered, setHovered] = createSignal(false)
   const [mergeHovered, setMergeHovered] = createSignal(false)
   const ci = () => CI_INDICATORS[checkStatus(props.pr)]
-  const mergeUrl = () => props.pr.provider === "gitlab" ? canonicalRequestUrl(props.pr.url) : undefined
+  const mergeUrl = () => canonicalRequestUrl(props.pr.url)
+  const requestNumber = () => `${props.pr.provider === "gitlab" ? "!" : "#"}${props.pr.number}`
   const isActive = () => {
     const route = props.context.ui.router.current()
     return route.type === "session" && route.sessionID === props.sessionID
@@ -73,12 +74,13 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
   const requestMerge = async () => {
     const url = mergeUrl()
     if (!url || !isActive()) return
+    const number = requestNumber()
 
     try {
-      await props.context.client.session.prompt({ sessionID: props.sessionID, text: `merge ${url}`, delivery: "queue" })
-      props.context.ui.toast.show({ message: `Asked the agent to merge !${props.pr.number}.`, variant: "success" })
+      await props.context.client.session.prompt({ sessionID: props.sessionID, text: `merge ${url}`, delivery: "steer" })
+      props.context.ui.toast.show({ message: `Asked the agent to merge ${number}.`, variant: "success" })
     } catch {
-      props.context.ui.toast.show({ message: `Could not ask the agent to merge !${props.pr.number}.`, variant: "error" })
+      props.context.ui.toast.show({ message: `Could not ask the agent to merge ${number}.`, variant: "error" })
     }
   }
   const indicators = createMemo(() => {
@@ -112,7 +114,7 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
             fg: hovered() ? props.context.theme.text.base : props.context.theme.text.muted,
           }}
         >
-          {props.pr.provider === "gitlab" ? "!" : "#"}{props.pr.number}
+          {requestNumber()}
         </span>{" "}
         {props.pr.title}
       </text>

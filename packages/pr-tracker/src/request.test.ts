@@ -130,7 +130,7 @@ describe("fetchPr", () => {
       hasConflicts: false, openThreads: 0,
       statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
     })
-    assert.deepEqual(await fetch(undefined, { githubExit: 0 }), { ...pull, hasConflicts: false })
+    assert.deepEqual(await fetch(undefined, { githubExit: 0 }), { ...pull, provider: "github", hasConflicts: false })
   })
 
   test("uses an adopted merge request's host and nested project rather than the current repository", async () => {

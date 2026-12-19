@@ -10,7 +10,7 @@ const a: Pr = {
   provider: "gitlab", number: 1, url: "https://code.example.com/acme/widget/-/merge_requests/1",
   title: "Session A", state: "OPEN", isDraft: true, statusCheckRollup: [{ status: "IN_PROGRESS" }],
 }
-const b: Pr = { ...a, number: 2, url: a.url.replace(/1$/, "2"), title: "Session B" }
+const b: Pr = { ...a, provider: "github", number: 2, url: "https://github.com/acme/widget/pull/2", title: "Session B" }
 const standalone: Pr = {
   ...a, number: 3, url: a.url.replace(/1$/, "3"), title: "Standalone MR", isDraft: false, statusCheckRollup: [],
 }
@@ -131,11 +131,11 @@ try {
   assert(y >= 0)
   const x = rows[y]?.indexOf("[]") ?? -1
   assert(x >= 0, "the current MR row has a merge button")
-  assert(!rows.find((row) => row.includes("!2 Session B"))?.includes("[]"))
+  assert(!rows.find((row) => row.includes("#2 Session B"))?.includes("[]"))
   const spawn = spyOn(Bun, "spawn").mockImplementation(() => assert.fail("Merge should not open the browser"))
   try {
     await view.mockMouse.click(x + 1, y)
-    assert.deepEqual(prompts, [{ sessionID: "A", text: `merge ${a.url}`, delivery: "queue" }])
+    assert.deepEqual(prompts, [{ sessionID: "A", text: `merge ${a.url}`, delivery: "steer" }])
   } finally {
     spawn.mockRestore()
   }
@@ -201,7 +201,14 @@ try {
   await advance(45_000)
   assert(lookups.includes(b.url))
   assert(!lookups.includes(a.url))
-  assert.match(view.captureCharFrame(), /1 MR · now/)
+  assert.match(view.captureCharFrame(), /1 PR · now/)
+  const githubRows = view.captureCharFrame().split("\n")
+  const githubY = githubRows.findIndex((row) => row.includes("#2 Session B"))
+  const githubX = githubRows[githubY]?.indexOf("[]") ?? -1
+  assert(githubX >= 0, "the current GitHub PR row has a merge button")
+  await view.mockMouse.click(githubX + 1, githubY)
+  assert.equal(prompts.length, 2)
+  assert.deepEqual(prompts[1], { sessionID: "B", text: `merge ${b.url}`, delivery: "steer" })
   lookups.length = 0
   setRoute({ type: "home" })
   await advance(90_000)
