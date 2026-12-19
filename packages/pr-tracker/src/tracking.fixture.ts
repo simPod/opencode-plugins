@@ -53,6 +53,7 @@ let shellEnded: ((event: ShellEnded) => void) | undefined
 async function start() {
   const [memory, setMemory] = createStore({ roots: {}, prs: {}, rootIDs: {} })
   const context = {
+    options: {},
     location: { directory: "/example/launch" },
     storage: {
       memory: () => [memory, (mutate: (draft: typeof memory) => void) => setMemory(produce(mutate))],
