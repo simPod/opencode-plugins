@@ -1,8 +1,5 @@
 # Personal OpenCode plugins
 
-Private OpenCode V2 plugins maintained by Simon Podlipsky. This repository is
-separate from the public [Kit plugin fork](https://github.com/simPod/opencode-kit-plugins).
-
 ## Task memory
 
 [Task memory](packages/task-memory/README.md) stores project findings, task
@@ -29,6 +26,14 @@ unrelated plugin entries. Do not load a second copy of task memory.
 
 The plugin ID, storage keys, and record schema remain unchanged from the
 original local trial. Removing the old source checkout does not delete records.
+
+## PR Tracker
+
+[PR Tracker](packages/pr-tracker/README.md) shows open GitLab MRs and GitHub
+PRs linked to the active session and its subagents. It shows CI, approvals,
+review threads, GitLab stack position, and the age of the last status check.
+See the package guide for installation and the
+[PR Tracker extraction decision](docs/adr/0002-pr-tracker-package.md).
 
 ## Development
 

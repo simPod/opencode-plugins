@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@simpod/opencode-pr-tracker",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Session-aware pull request tracking for the OpenCode V2 TUI",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/simPod/opencode-plugins.git",
+    "directory": "packages/pr-tracker"
+  },
+  "homepage": "https://github.com/simPod/opencode-plugins/tree/master/packages/pr-tracker",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "tui",
+    "github",
+    "gitlab",
+    "merge-request",
+    "pull-request"
+  ],
+  "exports": {
+    ".": "./dist/server.js",
+    "./tui": "./dist/index.js",
+    "./rpc": "./dist/rpc.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "bun build.ts",
+    "check": "bun test src && bun run typecheck",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.1.4",
+    "@opentui/core": "0.0.0-20260808-9ecf7c0a",
+    "solid-js": "1.9.14"
+  },
+  "devDependencies": {
+    "@tsconfig/bun": "1.0.9",
+    "@opentui/solid": "0.5.1"
+  }
+}
