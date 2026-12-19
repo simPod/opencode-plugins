@@ -118,6 +118,7 @@ async function github(directory: string, reference?: Reference): Promise<Pr | un
   const { id, ...request } = parsed as Pr & { id?: unknown }
   return {
     ...request,
+    provider: "github",
     hasConflicts: "mergeable" in parsed && parsed.mergeable === "CONFLICTING",
     openThreads: request.state === "OPEN" && request.url.startsWith("https://github.com/") && typeof id === "string"
       ? await githubOpenThreads(cwd, id) : undefined,
