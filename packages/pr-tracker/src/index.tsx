@@ -472,9 +472,10 @@ export default Plugin.define({
             const pr = state.prs[url]
             if (pr?.state === "OPEN") prs.set(url, pr)
           }
-          return [...prs.values()].sort(
-            (left, right) => Number(hasNoStackPrerequisites(right)) - Number(hasNoStackPrerequisites(left)),
-          )
+          return [...prs.values()].sort((left, right) => {
+            const prerequisiteOrder = Number(hasNoStackPrerequisites(right)) - Number(hasNoStackPrerequisites(left))
+            return prerequisiteOrder || Number(left.hasConflicts === true) - Number(right.hasConflicts === true)
+          })
         })
         const requestHeading = createMemo(() => {
           const prs = list()

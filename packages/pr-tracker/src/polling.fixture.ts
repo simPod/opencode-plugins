@@ -24,6 +24,7 @@ let hasConflicts = false
 let isDraft = true
 let isApproved = false
 let stack: Pr["stack"]
+let standaloneStack: Pr["stack"]
 let openThreads: Pr["openThreads"]
 let refreshFails = false
 const { mrReference } = await import("./request")
@@ -32,7 +33,7 @@ mock.module("./request", () => ({
   fetchPr: async (_directory: string, url?: string) => {
     lookups.push(url)
     if (!url) return undefined
-    if (url === standalone.url) return standalone
+    if (url === standalone.url) return { ...standalone, stack: standaloneStack }
     if (refreshFails) return undefined
     const pr = url === a.url ? a : b
     return {
@@ -138,10 +139,18 @@ try {
   await advance(45_000)
   assert.match(view.captureCharFrame(), /● ⚠ ◇ ↑2 ✉12 ✓ !1 Session A/)
 
+  stack = { position: 1, remaining: 0 }
+  standaloneStack = { position: 2, remaining: 1 }
+  await advance(45_000)
+  assert.match(view.captureCharFrame(), /● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A *\n– ≡2 !3 Standalone MR/)
+
+  standaloneStack = undefined
+  await advance(45_000)
+  assert.match(view.captureCharFrame(), /– !3 Standalone MR *\n● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A/)
+
   isDraft = false
   hasConflicts = false
   isApproved = false
-  stack = { position: 1, remaining: 0 }
   openThreads = undefined
   await advance(45_000)
   assert.match(view.captureCharFrame(), /● ≡1 !1 Session A *\n– !3 Standalone MR/)
