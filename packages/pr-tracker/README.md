@@ -29,8 +29,9 @@ The tracker follows GitLab dependencies and same-project target branches,
 including MRs outside the session. Merged prerequisites and closed or merged
 dependent MRs do not count toward the active stack.
 The sidebar lists requests with no stack prerequisites first. Within each
-group, requests with confirmed merge conflicts appear last. Requests tied on
-both criteria keep their existing order.
+group, requests with confirmed merge conflicts appear last. If those criteria
+tie, stack leaders come before standalone requests. All other ties keep
+their existing order.
 
 The plugin adopts pull requests from successful `gh pr create`, `gh pr edit`,
 and `gh api repos/<owner>/<repo>/pulls/<number>` commands, and merge requests from

@@ -152,12 +152,13 @@ try {
   hasConflicts = false
   isApproved = false
   openThreads = undefined
+  setStore("roots", "A", [standalone.url, a.url])
   await advance(45_000)
   assert.match(view.captureCharFrame(), /● ≡1 !1 Session A *\n– !3 Standalone MR/)
 
   stack = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● !1 Session A *\n– !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /– !3 Standalone MR *\n● !1 Session A/)
 
   refreshFails = true
   await advance(60_000)
