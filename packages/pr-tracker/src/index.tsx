@@ -474,7 +474,9 @@ export default Plugin.define({
           }
           return [...prs.values()].sort((left, right) => {
             const prerequisiteOrder = Number(hasNoStackPrerequisites(right)) - Number(hasNoStackPrerequisites(left))
-            return prerequisiteOrder || Number(left.hasConflicts === true) - Number(right.hasConflicts === true)
+            const conflictOrder = Number(left.hasConflicts === true) - Number(right.hasConflicts === true)
+            const stackLeaderOrder = Number(right.stack?.position === 1) - Number(left.stack?.position === 1)
+            return prerequisiteOrder || conflictOrder || stackLeaderOrder
           })
         })
         const requestHeading = createMemo(() => {
