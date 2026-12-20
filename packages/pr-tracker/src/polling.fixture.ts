@@ -124,23 +124,34 @@ async function advance(milliseconds: number) {
   await view.renderOnce()
 }
 
-try {
-  await advance(0)
-  assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
-  assert.match(view.captureCharFrame(), /◌ ◇ !1 Session A/)
+async function clickMergeButtons(rowLabel: string, sessionID: string, url: string) {
   const rows = view.captureCharFrame().split("\n")
-  const y = rows.findIndex((row) => row.includes("!1 Session A"))
-  assert(y >= 0)
-  const x = rows[y]?.indexOf("[]") ?? -1
-  assert(x >= 0, "the current MR row has a merge button")
-  assert(!rows.find((row) => row.includes("#2 Session B"))?.includes("[]"))
+  const titleRow = rows.findIndex((line) => line.trimEnd() === rowLabel)
+  assert(titleRow >= 0, "the title is on its own line")
+  const row = titleRow + 1
+  const merge = rows[row]?.indexOf("[]") ?? -1
+  const mergeWhenApproved = rows[row]?.indexOf("[✓]") ?? -1
+  assert(merge >= 0 && mergeWhenApproved > merge, "both merge buttons are below the title")
+  const start = prompts.length
   const spawn = spyOn(Bun, "spawn").mockImplementation(() => assert.fail("Merge should not open the browser"))
   try {
-    await view.mockMouse.click(x + 1, y)
-    assert.deepEqual(prompts, [{ sessionID: "A", text: `merge ${a.url}`, delivery: "steer" }])
+    await view.mockMouse.click(merge + 1, row)
+    await view.mockMouse.click(mergeWhenApproved + 1, row)
+    assert.deepEqual(prompts.slice(start), [
+      { sessionID, text: `merge ${url}`, delivery: "steer" },
+      { sessionID, text: `merge when approved ${url}`, delivery: "steer" },
+    ])
   } finally {
     spawn.mockRestore()
   }
+}
+
+try {
+  await advance(0)
+  assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
+  assert.match(view.captureCharFrame(), /!1 Session A *\n +◌ ◇ \| \[\] \[✓\]/)
+  assert.match(view.captureCharFrame(), /#2 Session B *\n +◌ ◇ *\n/)
+  await clickMergeButtons("!1 Session A", "A", a.url)
   lookups.length = 0
   conclusion = "FAILURE"
   hasConflicts = true
@@ -163,37 +174,37 @@ try {
   pendingRefresh = undefined
   await advance(0)
   assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
-  assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n× ⚠ ◇ ≡4 ✉12 ✓ !1 Session A/)
+  assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +× ⚠ ◇ ≡4 ✉12 ✓/)
 
   conclusion = "SUCCESS"
   relationships = { branchPosition: 2, remaining: 3 }
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ⚠ ◇ ≡2 ↑3 ✉12 ✓ !1 Session A/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ⚠ ◇ ≡2 ↑3 ✉12 ✓/)
 
   relationships = { branchPosition: 1, remaining: 0 }
   otherRelationships = { branchPosition: 2, remaining: 1 }
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A.*\n– ≡2 !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ⚠ ◇ ≡1 ✉12 ✓.*\n!3 Standalone MR.*\n +– ≡2/)
 
   otherRelationships = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A/)
+  assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +● ⚠ ◇ ≡1 ✉12 ✓/)
 
   isDraft = false
   hasConflicts = false
   isApproved = false
   openThreads = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ≡1 !1 Session A.*\n– !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ≡1.*\n!3 Standalone MR/)
 
   relationships = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● !1 Session A.*\n– !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +●.*\n!3 Standalone MR/)
 
   refreshFails = true
   await advance(60_000)
   assert.match(view.captureCharFrame(), /2 MRs · 1m ago · ↻30s/)
-  assert.match(view.captureCharFrame(), /● !1 Session A/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +●/)
   refreshFails = false
   await advance(30_000)
   assert.match(view.captureCharFrame(), /2 MRs · now/)
@@ -201,10 +212,10 @@ try {
   setStore("roots", "A", [standalone.url, a.url])
   relationships = { remaining: 0, blocksOpenRequest: true }
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ↓ !1 Session A.*\n– !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ↓.*\n!3 Standalone MR/)
   relationships = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n● !1 Session A/)
+  assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +●/)
 
   lookups.length = 0
   setRoute({ type: "session", sessionID: "B" })
@@ -213,13 +224,7 @@ try {
   assert(!lookups.includes(a.url))
   assert.match(view.captureCharFrame(), /1 PR · now · ↻45s/)
   assert.doesNotMatch(view.captureCharFrame(), /2 MRs[^\n]*↻/)
-  const githubRows = view.captureCharFrame().split("\n")
-  const githubY = githubRows.findIndex((row) => row.includes("#2 Session B"))
-  const githubX = githubRows[githubY]?.indexOf("[]") ?? -1
-  assert(githubX >= 0, "the current GitHub PR row has a merge button")
-  await view.mockMouse.click(githubX + 1, githubY)
-  assert.equal(prompts.length, 2)
-  assert.deepEqual(prompts[1], { sessionID: "B", text: `merge ${b.url}`, delivery: "steer" })
+  await clickMergeButtons("#2 Session B", "B", b.url)
   lookups.length = 0
   setRoute({ type: "home" })
   await advance(90_000)

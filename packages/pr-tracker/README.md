@@ -14,9 +14,9 @@ request has no recorded check.
 In the active session, `↻12s` means the next poll is due in 12 seconds.
 `↻…` means a poll is running.
 
-The first icon shows CI: `●` passed, `◌` pending, `×` failed or canceled, and
-`–` no reported checks. When present, the other indicators appear before
-the request number on the title line:
+Below each request title, the first icon shows CI: `●` passed, `◌` pending,
+`×` failed or canceled, and `–` no reported checks. Other indicators follow
+the CI icon:
 
 - `⚠` means the provider confirmed a merge conflict.
 - `◇` means the request is marked as a draft.
@@ -38,13 +38,17 @@ each group, requests with confirmed merge conflicts appear last. If those
 criteria tie, stack leaders and MRs that block another open MR come before
 standalone requests. All other ties keep their existing order.
 
-Click `[]` on a GitHub PR or GitLab MR in the active session to ask its
-agent to merge that request. The message includes the full URL and uses
-OpenCode's Steer delivery. A busy agent gets the message before its next
-model call. The agent handles the repository's merge checks.
+Each GitHub PR or GitLab MR in the active session has two actions after the
+`|` separator:
+
+- `[]` sends `merge <full URL>`.
+- `[✓]` sends `merge when approved <full URL>`.
+
+Both use OpenCode's Steer delivery. A busy agent gets the message before its
+next model call. The agent handles approval and the repository's merge checks.
 
 If your terminal font does not render the merge icon, set the plugin option
-`mergeButton` to `"text"` to show `[Merge]` instead.
+`mergeButton` to `"text"` to show `[Merge]` and `[On approval]`.
 
 The plugin adopts pull requests from successful `gh pr create`, `gh pr edit`,
 and `gh api repos/<owner>/<repo>/pulls/<number>` commands, and merge requests from
