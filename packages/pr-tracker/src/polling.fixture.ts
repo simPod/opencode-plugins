@@ -23,8 +23,8 @@ let conclusion: "FAILURE" | "SUCCESS" | undefined
 let hasConflicts = false
 let isDraft = true
 let isApproved = false
-let stack: Pr["stack"]
-let standaloneStack: Pr["stack"]
+let relationships: Pr["relationships"]
+let otherRelationships: Pr["relationships"]
 let openThreads: Pr["openThreads"]
 let refreshFails = false
 const { mrReference } = await import("./request")
@@ -33,11 +33,11 @@ mock.module("./request", () => ({
   fetchPr: async (_directory: string, url?: string) => {
     lookups.push(url)
     if (!url) return undefined
-    if (url === standalone.url) return { ...standalone, stack: standaloneStack }
+    if (url === standalone.url) return { ...standalone, relationships: otherRelationships }
     if (refreshFails) return undefined
     const pr = url === a.url ? a : b
     return {
-      ...pr, hasConflicts, isDraft, isApproved, stack, openThreads,
+      ...pr, hasConflicts, isDraft, isApproved, relationships, openThreads,
       statusCheckRollup: conclusion ? [{ status: "COMPLETED", conclusion }] : pr.statusCheckRollup,
     }
   },
@@ -143,7 +143,7 @@ try {
   conclusion = "FAILURE"
   hasConflicts = true
   isApproved = true
-  stack = { position: 4, remaining: 3 }
+  relationships = { branchPosition: 4, remaining: 3 }
   openThreads = 12
   await advance(30_000)
   setStore("prs", a.url, "title", "Session A updated")
@@ -156,16 +156,16 @@ try {
   assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n× ⚠ ◇ ≡4 ✉12 ✓ !1 Session A/)
 
   conclusion = "SUCCESS"
-  stack = { remaining: 2 }
+  relationships = { branchPosition: 2, remaining: 3 }
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ⚠ ◇ ↑2 ✉12 ✓ !1 Session A/)
+  assert.match(view.captureCharFrame(), /● ⚠ ◇ ≡2 ↑3 ✉12 ✓ !1 Session A/)
 
-  stack = { position: 1, remaining: 0 }
-  standaloneStack = { position: 2, remaining: 1 }
+  relationships = { branchPosition: 1, remaining: 0 }
+  otherRelationships = { branchPosition: 2, remaining: 1 }
   await advance(45_000)
   assert.match(view.captureCharFrame(), /● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A.*\n– ≡2 !3 Standalone MR/)
 
-  standaloneStack = undefined
+  otherRelationships = undefined
   await advance(45_000)
   assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A/)
 
@@ -176,7 +176,7 @@ try {
   await advance(45_000)
   assert.match(view.captureCharFrame(), /● ≡1 !1 Session A.*\n– !3 Standalone MR/)
 
-  stack = undefined
+  relationships = undefined
   await advance(45_000)
   assert.match(view.captureCharFrame(), /● !1 Session A.*\n– !3 Standalone MR/)
 
@@ -189,10 +189,10 @@ try {
   assert.match(view.captureCharFrame(), /2 MRs · now/)
 
   setStore("roots", "A", [standalone.url, a.url])
-  stack = { position: 1, remaining: 0 }
+  relationships = { remaining: 0, blocksOpenRequest: true }
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ≡1 !1 Session A.*\n– !3 Standalone MR/)
-  stack = undefined
+  assert.match(view.captureCharFrame(), /● ↓ !1 Session A.*\n– !3 Standalone MR/)
+  relationships = undefined
   await advance(45_000)
   assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n● !1 Session A/)
 

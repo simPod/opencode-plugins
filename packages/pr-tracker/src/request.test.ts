@@ -210,10 +210,10 @@ describe("fetchPr", () => {
     }
   })
 
-  test("finds branch-stack position and counts explicit, indirect and closed prerequisites only once", async () => {
+  test("keeps branch position separate from explicit, indirect and closed prerequisites", async () => {
     const root = { ...mr, project_id: 7, target_branch: "feature/base" }
     const base = {
-      iid: 10, project_id: 7, state: "opened", source_project_id: 7,
+      ...mr, iid: 10, project_id: 7, source_project_id: 7,
       source_branch: "feature/base", target_branch: "master",
     }
     const closed = { iid: 11, project_id: 8, state: "closed" }
@@ -222,28 +222,47 @@ describe("fetchPr", () => {
       "projects/7": { default_branch: "master" },
       "projects/7/merge_requests?state=opened&per_page=100&source_branch=feature%2Fbase": [base],
       "projects/7/merge_requests?state=opened&per_page=100&source_branch=master": [],
+      "projects/7/merge_requests?state=opened&per_page=100&target_branch=feature%2Fbase": [root],
       "projects/7/merge_requests/42/blocks": [{ blocking_merge_request: closed }],
       "projects/7/merge_requests/10/blocks": [{ blocking_merge_request: closed }],
       "projects/8/merge_requests/11/blocks": [{ blocking_merge_request: merged }],
       "projects/8/merge_requests/12/blocks": [],
     }
     const request = await fetch(url, { gitlab: root, gitlabApiResponses: responses })
-    assert.deepEqual(request?.stack, { position: 3, remaining: 2 } satisfies Pr["stack"])
+    assert.deepEqual(request?.relationships, { branchPosition: 2, remaining: 2 })
 
-    const branching = await fetch(url, {
-      gitlab: root,
+    const leader = await fetch(url, {
+      gitlab: base,
       gitlabApiResponses: { ...responses, "projects/7/merge_requests/10/blocks": [] },
     })
-    assert.deepEqual(branching?.stack, { remaining: 2 } satisfies Pr["stack"])
+    assert.deepEqual(leader?.relationships, { branchPosition: 1, remaining: 0 })
 
     const inaccessible = await fetch(url, {
       gitlab: root,
       gitlabApiResponses: { ...responses, "projects/8/merge_requests/11/blocks": [{ id: 1 }] },
     })
-    assert.deepEqual(inaccessible?.stack, {} satisfies Pr["stack"])
+    assert.deepEqual(inaccessible?.relationships, { branchPosition: 2 })
   })
 
-  test("drops the stack badge once the only GitLab prerequisite has merged", async () => {
+  test("an open GitLab dependency between MRs targeting master does not create a branch stack", async () => {
+    const root = { ...mr, project_id: 7, source_project_id: 7, source_branch: "feature/base", target_branch: "master" }
+    const dependent = { ...root, iid: 10, source_branch: "feature/followup" }
+    const responses = {
+      "projects/7/merge_requests?state=opened&per_page=100&source_branch=master": [],
+      "projects/7/merge_requests?state=opened&per_page=100&target_branch=feature%2Fbase": [],
+      "projects/7/merge_requests?state=opened&per_page=100&target_branch=feature%2Ffollowup": [],
+      "projects/7/merge_requests/42/blocks": [],
+      "projects/7/merge_requests/42/blockees": [{ blocked_merge_request: dependent }],
+      "projects/7/merge_requests/10/blocks": [{ blocking_merge_request: root }],
+    }
+    const prerequisite = await fetch(url, { gitlab: root, gitlabApiResponses: responses })
+    assert.deepEqual(prerequisite?.relationships, { remaining: 0, blocksOpenRequest: true })
+
+    const blocked = await fetch(url, { gitlab: dependent, gitlabApiResponses: responses })
+    assert.deepEqual(blocked?.relationships, { remaining: 1 })
+  })
+
+  test("drops the relationship badges when the prerequisite has merged and the dependent MR is closed", async () => {
     const request = await fetch(url, {
       gitlab: { ...mr, project_id: 7, target_branch: "master" },
       gitlabApiResponses: {
@@ -255,7 +274,7 @@ describe("fetchPr", () => {
       },
     })
     assert(request)
-    assert.equal(request.stack, undefined)
+    assert.equal(request.relationships, undefined)
   })
 
   test("keeps the MR and its CI status visible when GitLab approval data is unavailable", async () => {

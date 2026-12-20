@@ -18,20 +18,23 @@ the request number on the title line:
 
 - `⚠` means the provider confirmed a merge conflict.
 - `◇` means the request is marked as a draft.
-- `≡4` means fourth in a linear stack. If there is no single stack position,
-  `↑3` means three prerequisite MRs still need to merge.
+- `≡4` means fourth in a branch stack.
+- `↑3` means three prerequisite MRs still need to merge. This is shown when
+  the branch position alone does not give the total.
+- `↓` means this MR has no remaining prerequisites and blocks another open MR
+  through a GitLab merge dependency.
 - `✉2` counts unresolved review threads. Replies, ordinary
   comments, resolved threads, and system entries do not add to the count.
 - `✓` means a reviewer has approved and GitLab reports all approval
   requirements are met.
 
 The tracker follows GitLab dependencies and same-project target branches,
-including MRs outside the session. Merged prerequisites and closed or merged
-dependent MRs do not count toward the active stack.
-The sidebar lists requests with no stack prerequisites first. Within each
-group, requests with confirmed merge conflicts appear last. If those criteria
-tie, stack leaders come before standalone requests. All other ties keep
-their existing order.
+including MRs outside the session. Only branch relationships determine the
+stack position. Merged prerequisites and closed or merged dependent MRs do
+not count. The sidebar lists requests with no prerequisites first. Within
+each group, requests with confirmed merge conflicts appear last. If those
+criteria tie, stack leaders and MRs that block another open MR come before
+standalone requests. All other ties keep their existing order.
 
 Click `[]` on a GitHub PR or GitLab MR in the active session to ask its
 agent to merge that request. The message includes the full URL and uses
