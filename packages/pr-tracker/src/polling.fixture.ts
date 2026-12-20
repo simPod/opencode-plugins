@@ -27,6 +27,7 @@ let relationships: Pr["relationships"]
 let otherRelationships: Pr["relationships"]
 let openThreads: Pr["openThreads"]
 let refreshFails = false
+let pendingRefresh: Promise<void> | undefined
 const { mrReference } = await import("./request")
 mock.module("./request", () => ({
   mrReference,
@@ -34,6 +35,7 @@ mock.module("./request", () => ({
     lookups.push(url)
     if (!url) return undefined
     if (url === standalone.url) return { ...standalone, relationships: otherRelationships }
+    if (pendingRefresh) await pendingRefresh
     if (refreshFails) return undefined
     const pr = url === a.url ? a : b
     return {
@@ -89,7 +91,7 @@ const nativeInterval = globalThis.setInterval
 const nativeClear = globalThis.clearInterval
 const date = spyOn(Date, "now").mockImplementation(() => now)
 Object.defineProperty(globalThis, "setInterval", { value: (callback: (...args: unknown[]) => void, period?: number, ...args: unknown[]) => {
-  if (period !== 45_000 && period !== 5_000) return nativeInterval(callback, period, ...args)
+  if (period !== 45_000 && period !== 1_000) return nativeInterval(callback, period, ...args)
   // Keep a real handle for type safety; the virtual clock owns polling callbacks.
   const handle = nativeInterval(() => {}, 2_147_483_647)
   handle.unref()
@@ -124,7 +126,7 @@ async function advance(milliseconds: number) {
 
 try {
   await advance(0)
-  assert.match(view.captureCharFrame(), /2 MRs · now/)
+  assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
   assert.match(view.captureCharFrame(), /◌ ◇ !1 Session A/)
   const rows = view.captureCharFrame().split("\n")
   const y = rows.findIndex((row) => row.includes("!1 Session A"))
@@ -145,14 +147,22 @@ try {
   isApproved = true
   relationships = { branchPosition: 4, remaining: 3 }
   openThreads = 12
-  await advance(30_000)
+  await advance(33_000)
+  assert.match(view.captureCharFrame(), /2 MRs · 33s ago · ↻12s/)
   setStore("prs", a.url, "title", "Session A updated")
-  await advance(14_999)
+  await advance(11_999)
   assert.equal(lookups.length, 0)
+  const pending = Promise.withResolvers<void>()
+  pendingRefresh = pending.promise
   await advance(1)
+  assert.match(view.captureCharFrame(), /2 MRs · 45s ago · ↻…/)
   assert(!lookups.includes(undefined), "poll only requests linked to the active session family")
   assert(lookups.includes(a.url), "refresh the active session's saved MR")
   assert(!lookups.includes(b.url), "do not poll a mounted background session")
+  pending.resolve()
+  pendingRefresh = undefined
+  await advance(0)
+  assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
   assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n× ⚠ ◇ ≡4 ✉12 ✓ !1 Session A/)
 
   conclusion = "SUCCESS"
@@ -182,7 +192,7 @@ try {
 
   refreshFails = true
   await advance(60_000)
-  assert.match(view.captureCharFrame(), /2 MRs · 1m ago/)
+  assert.match(view.captureCharFrame(), /2 MRs · 1m ago · ↻30s/)
   assert.match(view.captureCharFrame(), /● !1 Session A/)
   refreshFails = false
   await advance(30_000)
@@ -201,7 +211,8 @@ try {
   await advance(45_000)
   assert(lookups.includes(b.url))
   assert(!lookups.includes(a.url))
-  assert.match(view.captureCharFrame(), /1 PR · now/)
+  assert.match(view.captureCharFrame(), /1 PR · now · ↻45s/)
+  assert.doesNotMatch(view.captureCharFrame(), /2 MRs[^\n]*↻/)
   const githubRows = view.captureCharFrame().split("\n")
   const githubY = githubRows.findIndex((row) => row.includes("#2 Session B"))
   const githubX = githubRows[githubY]?.indexOf("[]") ?? -1

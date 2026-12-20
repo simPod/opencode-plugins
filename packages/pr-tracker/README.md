@@ -11,6 +11,8 @@ The heading shows the number of open requests in the list and the age of the
 oldest displayed request's last successful status check. A failed refresh
 leaves the previous age running. `unknown` means at least one displayed
 request has no recorded check.
+In the active session, `↻12s` means the next poll is due in 12 seconds.
+`↻…` means a poll is running.
 
 The first icon shows CI: `●` passed, `◌` pending, `×` failed or canceled, and
 `–` no reported checks. When present, the other indicators appear before
