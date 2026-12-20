@@ -137,7 +137,7 @@ try {
   const spawn = spyOn(Bun, "spawn").mockImplementation(() => assert.fail("Merge should not open the browser"))
   try {
     await view.mockMouse.click(x + 1, y)
-    assert.deepEqual(prompts, [{ sessionID: "A", text: `merge ${a.url}`, delivery: "steer" }])
+    assert.deepEqual(prompts, [{ sessionID: "A", text: `merge when approved ${a.url}`, delivery: "steer" }])
   } finally {
     spawn.mockRestore()
   }
@@ -219,7 +219,7 @@ try {
   assert(githubX >= 0, "the current GitHub PR row has a merge button")
   await view.mockMouse.click(githubX + 1, githubY)
   assert.equal(prompts.length, 2)
-  assert.deepEqual(prompts[1], { sessionID: "B", text: `merge ${b.url}`, delivery: "steer" })
+  assert.deepEqual(prompts[1], { sessionID: "B", text: `merge when approved ${b.url}`, delivery: "steer" })
   lookups.length = 0
   setRoute({ type: "home" })
   await advance(90_000)
