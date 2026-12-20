@@ -9,7 +9,7 @@ import { PrTracker } from "./rpc"
 
 const STALE_MS = 15_000
 const POLL_MS = 45_000
-const AGE_TICK_MS = 5_000
+const CLOCK_TICK_MS = 1_000
 type RequestSnapshot = Pr & { checkedAt?: number }
 type TrackedRequests = {
   roots: Record<string, string[]>
@@ -484,19 +484,33 @@ export default Plugin.define({
       render: (props) => {
         const root = () => rootOf(props.sessionID)
         const [now, setNow] = createSignal(Date.now())
+        const [pollStatus, setPollStatus] = createSignal<() => string>()
         createEffect(() => {
           const route = context.ui.router.current()
           if (route.type !== "session" || route.sessionID !== props.sessionID) return
+          const sessionID = props.sessionID
           const currentRoot = root()
+          const [nextPollAt, setNextPollAt] = createSignal(Date.now() + POLL_MS)
+          const [pendingPolls, setPendingPolls] = createSignal(0)
+          setPollStatus(() => () => {
+            if (pendingPolls() > 0) return " · ↻…"
+            const seconds = Math.max(0, Math.ceil((nextPollAt() - now()) / 1000))
+            return ` · ↻${seconds}s`
+          })
           const poll = () => {
-            void refresh(currentRoot)
-            void recover(props.sessionID)
+            const startedAt = Date.now()
+            setNextPollAt(startedAt + POLL_MS)
+            setNow(startedAt)
+            setPendingPolls((pending) => pending + 1)
+            void Promise.allSettled([refresh(currentRoot), recover(sessionID)]).then(() => {
+              setPendingPolls((pending) => pending - 1)
+            })
           }
           untrack(poll)
-          setNow(Date.now())
           const pollTimer = setInterval(poll, POLL_MS)
-          const clock = setInterval(() => setNow(Date.now()), AGE_TICK_MS)
+          const clock = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS)
           onCleanup(() => {
+            setPollStatus(undefined)
             clearInterval(pollTimer)
             clearInterval(clock)
           })
@@ -529,7 +543,9 @@ export default Plugin.define({
               <box>
                 <text fg={context.theme.text.base}>
                   <b>{requestHeading()}</b>
-                  <span style={{ fg: context.theme.text.muted }}> · {lastChecked(list(), now())}</span>
+                  <span style={{ fg: context.theme.text.muted }}>
+                    {" · "}{lastChecked(list(), now())}{pollStatus()?.()}
+                  </span>
                 </text>
                 {list().map((pr) => (
                   <PrRow context={context} pr={pr} sessionID={props.sessionID} />
