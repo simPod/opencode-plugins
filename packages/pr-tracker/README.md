@@ -38,13 +38,16 @@ each group, requests with confirmed merge conflicts appear last. If those
 criteria tie, stack leaders and MRs that block another open MR come before
 standalone requests. All other ties keep their existing order.
 
-Click `[]` on a GitHub PR or GitLab MR in the active session to send
-`merge when approved <full URL>` to its agent. The message uses OpenCode's
-Steer delivery. A busy agent gets the message before its next model call.
-The agent handles approval and the repository's merge checks.
+Each GitHub PR or GitLab MR in the active session has two actions:
+
+- `[]` sends `merge <full URL>`.
+- `[✓]` sends `merge when approved <full URL>`.
+
+Both use OpenCode's Steer delivery. A busy agent gets the message before its
+next model call. The agent handles approval and the repository's merge checks.
 
 If your terminal font does not render the merge icon, set the plugin option
-`mergeButton` to `"text"` to show `[Merge]` instead.
+`mergeButton` to `"text"` to show `[Merge]` and `[On approval]`.
 
 The plugin adopts pull requests from successful `gh pr create`, `gh pr edit`,
 and `gh api repos/<owner>/<repo>/pulls/<number>` commands, and merge requests from

@@ -107,7 +107,7 @@ const unload = await plugin.setup(context)
 assert(sidebar !== undefined)
 const renderSidebar = sidebar
 const view = await testRender(() => [renderSidebar({ sessionID: "A" }), renderSidebar({ sessionID: "B" })], {
-  width: 34, height: 12, useMouse: true,
+  width: 40, height: 12, useMouse: true,
 })
 async function advance(milliseconds: number) {
   const target = now + milliseconds
@@ -124,23 +124,32 @@ async function advance(milliseconds: number) {
   await view.renderOnce()
 }
 
+async function clickMergeButtons(rowLabel: string, sessionID: string, url: string) {
+  const rows = view.captureCharFrame().split("\n")
+  const row = rows.findIndex((line) => line.includes(rowLabel))
+  const merge = rows[row]?.indexOf("[]") ?? -1
+  const mergeWhenApproved = rows[row]?.indexOf("[✓]") ?? -1
+  assert(merge >= 0 && mergeWhenApproved > merge, "the active row has two distinct merge buttons")
+  const start = prompts.length
+  const spawn = spyOn(Bun, "spawn").mockImplementation(() => assert.fail("Merge should not open the browser"))
+  try {
+    await view.mockMouse.click(merge + 1, row)
+    await view.mockMouse.click(mergeWhenApproved + 1, row)
+    assert.deepEqual(prompts.slice(start), [
+      { sessionID, text: `merge ${url}`, delivery: "steer" },
+      { sessionID, text: `merge when approved ${url}`, delivery: "steer" },
+    ])
+  } finally {
+    spawn.mockRestore()
+  }
+}
+
 try {
   await advance(0)
   assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
   assert.match(view.captureCharFrame(), /◌ ◇ !1 Session A/)
-  const rows = view.captureCharFrame().split("\n")
-  const y = rows.findIndex((row) => row.includes("!1 Session A"))
-  assert(y >= 0)
-  const x = rows[y]?.indexOf("[]") ?? -1
-  assert(x >= 0, "the current MR row has a merge button")
-  assert(!rows.find((row) => row.includes("#2 Session B"))?.includes("[]"))
-  const spawn = spyOn(Bun, "spawn").mockImplementation(() => assert.fail("Merge should not open the browser"))
-  try {
-    await view.mockMouse.click(x + 1, y)
-    assert.deepEqual(prompts, [{ sessionID: "A", text: `merge when approved ${a.url}`, delivery: "steer" }])
-  } finally {
-    spawn.mockRestore()
-  }
+  assert.doesNotMatch(view.captureCharFrame(), /#2 Session B[^\n]*/)
+  await clickMergeButtons("!1 Session A", "A", a.url)
   lookups.length = 0
   conclusion = "FAILURE"
   hasConflicts = true
@@ -213,13 +222,7 @@ try {
   assert(!lookups.includes(a.url))
   assert.match(view.captureCharFrame(), /1 PR · now · ↻45s/)
   assert.doesNotMatch(view.captureCharFrame(), /2 MRs[^\n]*↻/)
-  const githubRows = view.captureCharFrame().split("\n")
-  const githubY = githubRows.findIndex((row) => row.includes("#2 Session B"))
-  const githubX = githubRows[githubY]?.indexOf("[]") ?? -1
-  assert(githubX >= 0, "the current GitHub PR row has a merge button")
-  await view.mockMouse.click(githubX + 1, githubY)
-  assert.equal(prompts.length, 2)
-  assert.deepEqual(prompts[1], { sessionID: "B", text: `merge when approved ${b.url}`, delivery: "steer" })
+  await clickMergeButtons("#2 Session B", "B", b.url)
   lookups.length = 0
   setRoute({ type: "home" })
   await advance(90_000)

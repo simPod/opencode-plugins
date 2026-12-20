@@ -61,9 +61,28 @@ function lastChecked(prs: RequestSnapshot[], now: number) {
   return `${Math.floor(seconds / 86400)}d ago`
 }
 
+function MergeButton(props: { theme: Plugin.Context["theme"]; label: string; onClick: () => void }) {
+  const [hovered, setHovered] = createSignal(false)
+  return (
+    <text
+      fg={hovered() ? props.theme.text.base : props.theme.text.muted}
+      flexShrink={0}
+      selectable={false}
+      wrapMode="none"
+      onMouseOver={() => setHovered(true)}
+      onMouseOut={() => setHovered(false)}
+      onMouseUp={(event) => {
+        event.stopPropagation()
+        if (event.button === 0 && !event.isDragging) props.onClick()
+      }}
+    >
+      [{props.label}]
+    </text>
+  )
+}
+
 function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
   const [hovered, setHovered] = createSignal(false)
-  const [mergeHovered, setMergeHovered] = createSignal(false)
   const ci = () => CI_INDICATORS[checkStatus(props.pr)]
   const mergeUrl = () => canonicalRequestUrl(props.pr.url)
   const requestNumber = () => `${props.pr.provider === "gitlab" ? "!" : "#"}${props.pr.number}`
@@ -71,7 +90,8 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
     const route = props.context.ui.router.current()
     return route.type === "session" && route.sessionID === props.sessionID
   }
-  const requestMerge = async () => {
+  const textButtons = () => props.context.options.mergeButton === "text"
+  const requestMerge = async (whenApproved: boolean) => {
     const url = mergeUrl()
     if (!url || !isActive()) return
     const number = requestNumber()
@@ -79,10 +99,13 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
     try {
       await props.context.client.session.prompt({
         sessionID: props.sessionID,
-        text: `merge when approved ${url}`,
+        text: whenApproved ? `merge when approved ${url}` : `merge ${url}`,
         delivery: "steer",
       })
-      props.context.ui.toast.show({ message: `Asked the agent to merge ${number} when approved.`, variant: "success" })
+      props.context.ui.toast.show({
+        message: `Asked the agent to merge ${number}${whenApproved ? " when approved" : ""}.`,
+        variant: "success",
+      })
     } catch {
       props.context.ui.toast.show({ message: `Could not ask the agent to merge ${number}.`, variant: "error" })
     }
@@ -125,20 +148,18 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
         {props.pr.title}
       </text>
       {mergeUrl() && isActive() && (
-        <text
-          fg={mergeHovered() ? props.context.theme.text.base : props.context.theme.text.muted}
-          flexShrink={0}
-          selectable={false}
-          wrapMode="none"
-          onMouseOver={() => setMergeHovered(true)}
-          onMouseOut={() => setMergeHovered(false)}
-          onMouseUp={(event) => {
-            event.stopPropagation()
-            if (event.button === 0 && !event.isDragging) void requestMerge()
-          }}
-        >
-          [{props.context.options.mergeButton === "text" ? "Merge" : ""}]
-        </text>
+        <>
+          <MergeButton
+            theme={props.context.theme}
+            label={textButtons() ? "Merge" : ""}
+            onClick={() => void requestMerge(false)}
+          />
+          <MergeButton
+            theme={props.context.theme}
+            label={textButtons() ? "On approval" : "✓"}
+            onClick={() => void requestMerge(true)}
+          />
+        </>
       )}
     </box>
   )
