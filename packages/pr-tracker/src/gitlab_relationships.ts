@@ -10,7 +10,11 @@ type MergeRequest = {
   detailed_merge_status?: string
 }
 
-export type GitLabStack = { position?: number; remaining?: number }
+export type GitLabRelationships = {
+  branchPosition?: number
+  remaining?: number
+  blocksOpenRequest?: true
+}
 
 function isMergeRequest(value: unknown): value is MergeRequest {
   return typeof value === "object" && value !== null &&
@@ -28,9 +32,9 @@ function requestKey(mr: MergeRequest) {
   return `${mr.project_id}/merge_requests/${mr.iid}`
 }
 
-const MAX_STACK_REQUESTS = 32
+const MAX_PREREQUISITE_REQUESTS = 32
 
-export async function gitlabStack(api: GitLabApi, input: unknown): Promise<GitLabStack | undefined> {
+export async function gitlabRelationships(api: GitLabApi, input: unknown): Promise<GitLabRelationships | undefined> {
   if (!isMergeRequest(input)) return
 
   const defaultBranches = new Map<number, Promise<unknown>>()
@@ -60,18 +64,17 @@ export async function gitlabStack(api: GitLabApi, input: unknown): Promise<GitLa
   }
 
   const ancestors = new Set<string>()
-  const depths = new Map<string, number>()
+  const branchPositions = new Map<string, number | undefined>()
   const path = new Set<string>()
   let incomplete = false
-  let stacked = false
+  let hasPrerequisites = false
 
-  async function depth(mr: MergeRequest): Promise<number> {
+  async function visit(mr: MergeRequest): Promise<void> {
     const key = requestKey(mr)
-    const visitedDepth = depths.get(key)
-    if (visitedDepth !== undefined) return visitedDepth
-    if (path.has(key) || depths.size + path.size >= MAX_STACK_REQUESTS) {
+    if (branchPositions.has(key)) return
+    if (path.has(key) || branchPositions.size + path.size >= MAX_PREREQUISITE_REQUESTS) {
       incomplete = true
-      return 0
+      return
     }
 
     path.add(key)
@@ -81,58 +84,61 @@ export async function gitlabStack(api: GitLabApi, input: unknown): Promise<GitLa
     ])
     if (!Array.isArray(blocks) || !parents) incomplete = true
     if (mr.detailed_merge_status === "merge_request_blocked") {
-      stacked = true
+      hasPrerequisites = true
       if (!Array.isArray(blocks) || blocks.length === 0) incomplete = true
     }
 
     const prerequisites = new Map<string, MergeRequest>()
+    const branchParent = parents?.length === 1 ? parents[0] : undefined
     if (parents?.length) {
-      stacked = true
-      const [parent] = parents
-      if (parents.length === 1 && parent) prerequisites.set(requestKey(parent), parent)
+      hasPrerequisites = true
+      if (branchParent) prerequisites.set(requestKey(branchParent), branchParent)
       else incomplete = true
     }
     if (Array.isArray(blocks)) {
       for (const block of blocks as unknown[]) {
         if (typeof block !== "object" || block === null || !("blocking_merge_request" in block) ||
           !isMergeRequest(block.blocking_merge_request)) {
-          stacked = true
+          hasPrerequisites = true
           incomplete = true
           continue
         }
         const prerequisite = block.blocking_merge_request
         if (prerequisite.state === "merged") continue
-        stacked = true
-        prerequisites.set(requestKey(prerequisite), prerequisite)
+        hasPrerequisites = true
+        const key = requestKey(prerequisite)
+        if (!prerequisites.has(key)) prerequisites.set(key, prerequisite)
       }
     }
 
-    let longest = 0
     for (const [prerequisiteKey, prerequisite] of prerequisites) {
       ancestors.add(prerequisiteKey)
-      longest = Math.max(longest, 1 + await depth(prerequisite))
+      await visit(prerequisite)
     }
-    depths.set(key, longest)
+    const parentPosition = branchParent && branchPositions.get(requestKey(branchParent))
+    const position = parents?.length === 0 ? 1 : parentPosition === undefined ? undefined : parentPosition + 1
+    branchPositions.set(key, position)
     path.delete(key)
-    return longest
   }
 
-  const longest = await depth(input)
-  if (!stacked) {
-    const [blockees, children] = await Promise.all([
-      api(`projects/${requestKey(input)}/blockees`),
-      input.source_project_id === input.project_id && input.source_branch
-        ? branchMatches(input.project_id, "target_branch", input.source_branch) : [],
-    ])
-    const hasOpenBlockee = Array.isArray(blockees) && blockees.some((entry: unknown) =>
-      typeof entry === "object" && entry !== null && "blocked_merge_request" in entry &&
-      isMergeRequest(entry.blocked_merge_request) && entry.blocked_merge_request.state === "opened",
-    )
-    stacked = hasOpenBlockee || Boolean(children?.length)
-  }
+  await visit(input)
+  const key = requestKey(input)
+  const position = branchPositions.get(key)
+  const [blockees, branchChildren] = await Promise.all([
+    hasPrerequisites ? [] : api(`projects/${key}/blockees`),
+    position === 1 && input.source_project_id === input.project_id && input.source_branch
+      ? branchMatches(input.project_id, "target_branch", input.source_branch) : [],
+  ])
+  const blocksOpenRequest = Array.isArray(blockees) && blockees.some((entry: unknown) =>
+    typeof entry === "object" && entry !== null && "blocked_merge_request" in entry &&
+    isMergeRequest(entry.blocked_merge_request) && entry.blocked_merge_request.state === "opened",
+  )
+  const branchPosition = position !== 1 || branchChildren?.length ? position : undefined
+  if (!hasPrerequisites && !blocksOpenRequest && branchPosition === undefined) return
 
-  if (!stacked) return
-  if (incomplete) return {}
-  const remaining = ancestors.size
-  return longest === ancestors.size ? { position: longest + 1, remaining } : { remaining }
+  const relationships: GitLabRelationships = {}
+  if (branchPosition !== undefined) relationships.branchPosition = branchPosition
+  if (!incomplete) relationships.remaining = ancestors.size
+  if (blocksOpenRequest) relationships.blocksOpenRequest = true
+  return relationships
 }

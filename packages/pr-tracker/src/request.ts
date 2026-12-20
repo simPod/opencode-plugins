@@ -1,6 +1,6 @@
 import type { Reference } from "./reference"
 import { existsSync } from "node:fs"
-import { gitlabStack, type GitLabStack } from "./gitlab_stack"
+import { gitlabRelationships, type GitLabRelationships } from "./gitlab_relationships"
 
 type Check = { status?: string; conclusion?: string }
 export type Pr = {
@@ -13,7 +13,7 @@ export type Pr = {
   isApproved?: boolean
   hasConflicts?: boolean
   openThreads?: number
-  stack?: GitLabStack
+  relationships?: GitLabRelationships
   mergedAt?: string
   statusCheckRollup: Check[]
 }
@@ -205,10 +205,10 @@ async function gitlab(directory: string, reference?: Reference): Promise<Pr | un
     : status === "skipped" ? { status: "COMPLETED", conclusion: "SKIPPED" }
     : { status: "IN_PROGRESS" }
   const { host } = new URL(repository)
-  const [isApproved, openThreads, stack] = parsed.state === "opened" ? await Promise.all([
+  const [isApproved, openThreads, relationships] = parsed.state === "opened" ? await Promise.all([
     gitlabApproved(cwd, repository, parsed.iid),
     gitlabOpenThreads(cwd, repository, parsed.iid),
-    gitlabStack(endpoint => run(cwd, "glab", "api", "--hostname", host, endpoint), parsed),
+    gitlabRelationships(endpoint => run(cwd, "glab", "api", "--hostname", host, endpoint), parsed),
   ]) : []
   return {
     provider: "gitlab",
@@ -219,7 +219,7 @@ async function gitlab(directory: string, reference?: Reference): Promise<Pr | un
     isDraft: ("draft" in parsed && parsed.draft === true) || ("work_in_progress" in parsed && parsed.work_in_progress === true),
     isApproved,
     openThreads,
-    stack,
+    relationships,
     hasConflicts: ("has_conflicts" in parsed && parsed.has_conflicts === true) ||
       ("detailed_merge_status" in parsed && parsed.detailed_merge_status === "conflict"),
     statusCheckRollup: check ? [check] : [],

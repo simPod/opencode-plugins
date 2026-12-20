@@ -41,13 +41,13 @@ function changed(left: RequestSnapshot | undefined, right: RequestSnapshot) {
   return JSON.stringify(left) !== JSON.stringify(right)
 }
 
-function hasNoStackPrerequisites(pr: Pr) {
-  return pr.stack === undefined || pr.stack.remaining === 0
+function hasNoPrerequisites(pr: Pr) {
+  return pr.relationships === undefined || pr.relationships.remaining === 0
 }
 
-function stackIndicator({ position, remaining }: NonNullable<Pr["stack"]>) {
-  if (position !== undefined) return `≡${position}`
-  if (remaining) return `↑${remaining}`
+function leadsRelatedRequests(pr: Pr) {
+  return pr.relationships?.remaining === 0 &&
+    (pr.relationships.branchPosition === 1 || pr.relationships.blocksOpenRequest === true)
 }
 
 function lastChecked(prs: RequestSnapshot[], now: number) {
@@ -88,8 +88,10 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
     const items: { text: string; color?: string }[] = []
     if (pr.hasConflicts) items.push({ text: "⚠", color: "#f5a97f" })
     if (pr.isDraft) items.push({ text: "◇", color: "#8aadf4" })
-    const stack = pr.stack && stackIndicator(pr.stack)
-    if (stack) items.push({ text: stack })
+    const { branchPosition, remaining, blocksOpenRequest } = pr.relationships ?? {}
+    if (branchPosition !== undefined) items.push({ text: `≡${branchPosition}` })
+    if (remaining && remaining > (branchPosition ?? 1) - 1) items.push({ text: `↑${remaining}` })
+    if (branchPosition === undefined && remaining === 0 && blocksOpenRequest) items.push({ text: "↓" })
     if (pr.openThreads) items.push({ text: `✉${pr.openThreads}`, color: "#80cbc4" })
     if (pr.isApproved) items.push({ text: "✓", color: "#b7bdf8" })
     return items
@@ -508,10 +510,10 @@ export default Plugin.define({
             if (pr?.state === "OPEN") prs.set(url, pr)
           }
           return [...prs.values()].sort((left, right) => {
-            const prerequisiteOrder = Number(hasNoStackPrerequisites(right)) - Number(hasNoStackPrerequisites(left))
+            const prerequisiteOrder = Number(hasNoPrerequisites(right)) - Number(hasNoPrerequisites(left))
             const conflictOrder = Number(left.hasConflicts === true) - Number(right.hasConflicts === true)
-            const stackLeaderOrder = Number(right.stack?.position === 1) - Number(left.stack?.position === 1)
-            return prerequisiteOrder || conflictOrder || stackLeaderOrder
+            const leaderOrder = Number(leadsRelatedRequests(right)) - Number(leadsRelatedRequests(left))
+            return prerequisiteOrder || conflictOrder || leaderOrder
           })
         })
         const requestHeading = createMemo(() => {
