@@ -107,7 +107,7 @@ const unload = await plugin.setup(context)
 assert(sidebar !== undefined)
 const renderSidebar = sidebar
 const view = await testRender(() => [renderSidebar({ sessionID: "A" }), renderSidebar({ sessionID: "B" })], {
-  width: 40, height: 12, useMouse: true,
+  width: 34, height: 12, useMouse: true,
 })
 async function advance(milliseconds: number) {
   const target = now + milliseconds
@@ -126,10 +126,12 @@ async function advance(milliseconds: number) {
 
 async function clickMergeButtons(rowLabel: string, sessionID: string, url: string) {
   const rows = view.captureCharFrame().split("\n")
-  const row = rows.findIndex((line) => line.includes(rowLabel))
+  const titleRow = rows.findIndex((line) => line.trimEnd() === rowLabel)
+  assert(titleRow >= 0, "the title is on its own line")
+  const row = titleRow + 1
   const merge = rows[row]?.indexOf("[]") ?? -1
   const mergeWhenApproved = rows[row]?.indexOf("[✓]") ?? -1
-  assert(merge >= 0 && mergeWhenApproved > merge, "the active row has two distinct merge buttons")
+  assert(merge >= 0 && mergeWhenApproved > merge, "both merge buttons are below the title")
   const start = prompts.length
   const spawn = spyOn(Bun, "spawn").mockImplementation(() => assert.fail("Merge should not open the browser"))
   try {
@@ -147,8 +149,8 @@ async function clickMergeButtons(rowLabel: string, sessionID: string, url: strin
 try {
   await advance(0)
   assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
-  assert.match(view.captureCharFrame(), /◌ ◇ !1 Session A/)
-  assert.doesNotMatch(view.captureCharFrame(), /#2 Session B[^\n]*/)
+  assert.match(view.captureCharFrame(), /!1 Session A *\n +◌ ◇ \| \[\] \[✓\]/)
+  assert.match(view.captureCharFrame(), /#2 Session B *\n +◌ ◇ *\n/)
   await clickMergeButtons("!1 Session A", "A", a.url)
   lookups.length = 0
   conclusion = "FAILURE"
@@ -172,37 +174,37 @@ try {
   pendingRefresh = undefined
   await advance(0)
   assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
-  assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n× ⚠ ◇ ≡4 ✉12 ✓ !1 Session A/)
+  assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +× ⚠ ◇ ≡4 ✉12 ✓/)
 
   conclusion = "SUCCESS"
   relationships = { branchPosition: 2, remaining: 3 }
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ⚠ ◇ ≡2 ↑3 ✉12 ✓ !1 Session A/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ⚠ ◇ ≡2 ↑3 ✉12 ✓/)
 
   relationships = { branchPosition: 1, remaining: 0 }
   otherRelationships = { branchPosition: 2, remaining: 1 }
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A.*\n– ≡2 !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ⚠ ◇ ≡1 ✉12 ✓.*\n!3 Standalone MR.*\n +– ≡2/)
 
   otherRelationships = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n● ⚠ ◇ ≡1 ✉12 ✓ !1 Session A/)
+  assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +● ⚠ ◇ ≡1 ✉12 ✓/)
 
   isDraft = false
   hasConflicts = false
   isApproved = false
   openThreads = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ≡1 !1 Session A.*\n– !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ≡1.*\n!3 Standalone MR/)
 
   relationships = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● !1 Session A.*\n– !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +●.*\n!3 Standalone MR/)
 
   refreshFails = true
   await advance(60_000)
   assert.match(view.captureCharFrame(), /2 MRs · 1m ago · ↻30s/)
-  assert.match(view.captureCharFrame(), /● !1 Session A/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +●/)
   refreshFails = false
   await advance(30_000)
   assert.match(view.captureCharFrame(), /2 MRs · now/)
@@ -210,10 +212,10 @@ try {
   setStore("roots", "A", [standalone.url, a.url])
   relationships = { remaining: 0, blocksOpenRequest: true }
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /● ↓ !1 Session A.*\n– !3 Standalone MR/)
+  assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ↓.*\n!3 Standalone MR/)
   relationships = undefined
   await advance(45_000)
-  assert.match(view.captureCharFrame(), /– !3 Standalone MR.*\n● !1 Session A/)
+  assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +●/)
 
   lookups.length = 0
   setRoute({ type: "session", sessionID: "B" })

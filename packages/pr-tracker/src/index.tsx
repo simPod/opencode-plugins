@@ -126,18 +126,13 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
 
   return (
     <box
-      flexDirection="row"
-      gap={1}
+      flexDirection="column"
       backgroundColor={hovered() ? props.context.theme.background.action.primary.hovered : undefined}
       onMouseOver={() => setHovered(true)}
       onMouseOut={() => setHovered(false)}
       onMouseUp={() => Bun.spawn(["open", props.pr.url])}
     >
-      <text fg={ci().color ?? props.context.theme.text.muted} flexShrink={0}>
-        {ci().icon}
-      </text>
-      <text fg={props.context.theme.text.base} wrapMode="word" flexGrow={1} flexShrink={1} minWidth={0}>
-        {indicators().map(({ text, color }) => <span style={{ fg: color }}>{text}{" "}</span>)}
+      <text fg={props.context.theme.text.base} wrapMode="word">
         <span
           style={{
             fg: hovered() ? props.context.theme.text.base : props.context.theme.text.muted,
@@ -147,20 +142,27 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
         </span>{" "}
         {props.pr.title}
       </text>
-      {mergeUrl() && isActive() && (
-        <>
-          <MergeButton
-            theme={props.context.theme}
-            label={textButtons() ? "Merge" : ""}
-            onClick={() => void requestMerge(false)}
-          />
-          <MergeButton
-            theme={props.context.theme}
-            label={textButtons() ? "On approval" : "✓"}
-            onClick={() => void requestMerge(true)}
-          />
-        </>
-      )}
+      <box flexDirection="row" flexWrap="wrap" columnGap={1} paddingLeft={2}>
+        <text fg={props.context.theme.text.base} wrapMode="word">
+          <span style={{ fg: ci().color ?? props.context.theme.text.muted }}>{ci().icon}</span>
+          {indicators().map(({ text, color }) => <span style={{ fg: color }}>{" "}{text}</span>)}
+        </text>
+        {mergeUrl() && isActive() && (
+          <box flexDirection="row" gap={1}>
+            <text fg={props.context.theme.text.muted} selectable={false}>|</text>
+            <MergeButton
+              theme={props.context.theme}
+              label={textButtons() ? "Merge" : ""}
+              onClick={() => void requestMerge(false)}
+            />
+            <MergeButton
+              theme={props.context.theme}
+              label={textButtons() ? "On approval" : "✓"}
+              onClick={() => void requestMerge(true)}
+            />
+          </box>
+        )}
+      </box>
     </box>
   )
 }

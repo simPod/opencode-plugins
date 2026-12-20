@@ -14,9 +14,9 @@ request has no recorded check.
 In the active session, `↻12s` means the next poll is due in 12 seconds.
 `↻…` means a poll is running.
 
-The first icon shows CI: `●` passed, `◌` pending, `×` failed or canceled, and
-`–` no reported checks. When present, the other indicators appear before
-the request number on the title line:
+Below each request title, the first icon shows CI: `●` passed, `◌` pending,
+`×` failed or canceled, and `–` no reported checks. Other indicators follow
+the CI icon:
 
 - `⚠` means the provider confirmed a merge conflict.
 - `◇` means the request is marked as a draft.
@@ -38,7 +38,8 @@ each group, requests with confirmed merge conflicts appear last. If those
 criteria tie, stack leaders and MRs that block another open MR come before
 standalone requests. All other ties keep their existing order.
 
-Each GitHub PR or GitLab MR in the active session has two actions:
+Each GitHub PR or GitLab MR in the active session has two actions after the
+`|` separator:
 
 - `[]` sends `merge <full URL>`.
 - `[✓]` sends `merge when approved <full URL>`.
