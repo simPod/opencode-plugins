@@ -2,6 +2,7 @@
 
 import { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
+import { createStore } from "solid-js/store"
 import { requestReferences, type Reference } from "./reference"
 import { canonicalRequestUrl, fetchPr, mrReference, type Pr } from "./request"
 import { createHistoryReader } from "./history"
@@ -197,6 +198,9 @@ export default Plugin.define({
         pendingExclusions.get(root)?.has(key) === true
       )
     }
+    const trackedUrls = (root: string) =>
+      [...new Set([...(state.roots[root] ?? []), ...(tracked.roots[root] ?? [])])]
+        .filter((url) => !isExcluded(root, url))
     const excludeImmediately = (root: string, url: string) => {
       const keys = pendingExclusions.get(root) ?? new Set<string>()
       keys.add(url)
@@ -278,7 +282,7 @@ export default Plugin.define({
     const abort = new AbortController()
     const recoveryInFlight = new Map<string, Promise<void>>()
     const recoveryCheckedAt = new Map<string, number>()
-    const checkedAt = new Map<string, number>()
+    const [loadAttempts, setLoadAttempt] = createStore<Record<string, { checkedAt: number; failed: boolean }>>({})
     const fetchSnapshot = async (
       requestDirectory: string,
       reference: string | Reference,
@@ -287,14 +291,17 @@ export default Plugin.define({
       if (pr) return { ...pr, checkedAt: Date.now() }
     }
     const inFlight = new Map<string, Promise<RequestSnapshot | undefined>>()
-    const load = (url: string, staleOnly: boolean, requestDirectory = directory) => {
-      if (staleOnly && Date.now() - (checkedAt.get(url) ?? 0) < STALE_MS) return Promise.resolve(state.prs[url])
+    const load = (url: string, requestDirectory: string) => {
+      if (Date.now() - (loadAttempts[url]?.checkedAt ?? 0) < STALE_MS) return Promise.resolve(state.prs[url])
       const active = inFlight.get(url)
       if (active) return active
-      const request = fetchSnapshot(state.directories?.[url] ?? requestDirectory, url).finally(() => {
-        checkedAt.set(url, Date.now())
-        inFlight.delete(url)
-      })
+      const request = fetchSnapshot(state.directories?.[url] ?? requestDirectory, url)
+        .catch(() => undefined)
+        .then((pr) => {
+          setLoadAttempt(url, { checkedAt: Date.now(), failed: pr === undefined })
+          inFlight.delete(url)
+          return pr
+        })
       inFlight.set(url, request)
       return request
     }
@@ -311,7 +318,7 @@ export default Plugin.define({
         await Promise.all(
           references.map((reference) =>
             reference.value && staleOnly && state.prs[reference.value]
-              ? load(reference.value, true, requestDirectory)
+              ? load(reference.value, requestDirectory)
               : fetchSnapshot(requestDirectory, reference),
           ),
         )
@@ -376,9 +383,7 @@ export default Plugin.define({
 
     const refresh = async (root: string) => {
       if (disposed) return
-      const urls = [...new Set([...(state.roots[root] ?? []), ...(tracked.roots[root] ?? [])])]
-        .filter((url) => !isExcluded(root, url))
-      const prs = (await Promise.all(urls.map((url) => load(url, true, sessionDirectory(root))))).filter(
+      const prs = (await Promise.all(trackedUrls(root).map((url) => load(url, sessionDirectory(root))))).filter(
         (pr) => pr !== undefined,
       )
       if (disposed || !prs.some((pr) => changed(state.prs[pr.url], pr))) return
@@ -542,11 +547,11 @@ export default Plugin.define({
             clearInterval(clock)
           })
         })
+        const urls = createMemo(() => trackedUrls(root()))
+        const loadFailed = createMemo(() => urls().some((url) => loadAttempts[url]?.failed))
         const list = createMemo(() => {
-          const urls = [...new Set([...(state.roots[root()] ?? []), ...(tracked.roots[root()] ?? [])])]
-            .filter((url) => !isExcluded(root(), url))
           const prs = new Map<string, RequestSnapshot>()
-          for (const url of urls) {
+          for (const url of urls()) {
             const pr = state.prs[url]
             if (pr?.state === "OPEN") prs.set(url, pr)
           }
@@ -566,14 +571,19 @@ export default Plugin.define({
         })
         return (
           <>
-            {list().length > 0 ? (
+            {list().length > 0 || loadFailed() ? (
               <box>
                 <text fg={context.theme.text.base}>
-                  <b>{requestHeading()}</b>
+                  <b>{list().length > 0 ? requestHeading() : "PR Tracker"}</b>
                   <span style={{ fg: context.theme.text.muted }}>
-                    {" · "}{lastChecked(list(), now())}{pollStatus()?.()}
+                    {list().length > 0 ? ` · ${lastChecked(list(), now())}` : undefined}{pollStatus()?.()}
                   </span>
                 </text>
+                {loadFailed() && (
+                  <text fg={context.theme.text.feedback.error.base} wrapMode="word">
+                    Could not load tracked requests
+                  </text>
+                )}
                 {list().map((pr) => (
                   <PrRow context={context} pr={pr} sessionID={props.sessionID} />
                 ))}
