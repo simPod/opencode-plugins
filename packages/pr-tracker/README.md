@@ -122,8 +122,7 @@ From the repository root, run `bun install --frozen-lockfile` and
 `bun run --filter @simpod/opencode-pr-tracker build`. Add the absolute path to
 the `packages/pr-tracker` directory to `plugins` in `~/.config/opencode/opencode.json`.
 This one entry loads both the server and TUI. Replace any previous PR Tracker
-entry so only one copy is loaded. Existing session links and exclusions carry
-over because the plugin IDs and storage keys stay the same.
+entry so only one copy is loaded.
 
 ```json
 {
@@ -131,9 +130,24 @@ over because the plugin IDs and storage keys stay the same.
 }
 ```
 
+### Upgrade from `kit.pr-tracker`
+
+Before starting the upgraded plugin, stop all OpenCode TUIs. In the TUI state
+directory (by default `~/.local/state/opencode/latest/tui`, or
+`$XDG_STATE_HOME/opencode/<channel>/tui` with a custom state home), rename each
+`plugin.kit.pr-tracker.*.json` file to `plugin.simpod.pr-tracker.*.json`, keeping
+the suffix unchanged. For example, rename `plugin.kit.pr-tracker.manual-mrs-v1.json`
+to `plugin.simpod.pr-tracker.manual-mrs-v1.json`. This preserves explicit links,
+adopted links, and untrack exclusions. If there are no old files, skip the
+rename. If a destination already exists, keep both files rather than overwriting
+either one.
+
+Update custom command bindings and RPC callers to use the `simpod.pr-tracker`
+prefix. `/mr-track` and `/mr-untrack` stay the same.
+
 ### Programmatic removal API
 
-The server plugin exposes the typed RPC method `kit.pr-tracker.untrack`. It
+The server plugin exposes the typed RPC method `simpod.pr-tracker.untrack`. It
 accepts `{ sessionID: string, url: string }` and returns
 `{ removed: boolean, rootSessionID: string }`. The server validates the session
 and its location, and accepts full GitHub pull request URLs on `github.com` or
@@ -147,7 +161,7 @@ connected. No server-side copy of the tracking store is created.
 With the package configured above, call the RPC at the exact session location:
 
 ```sh
-opencode api post '/api/rpc/kit.pr-tracker/untrack?location[directory]=/workspace/project' \
+opencode api post '/api/rpc/simpod.pr-tracker/untrack?location[directory]=/workspace/project' \
   --data '{"input":{"sessionID":"ses_...","url":"https://github.com/phpstan/phpstan-doctrine/pull/814"}}'
 ```
 

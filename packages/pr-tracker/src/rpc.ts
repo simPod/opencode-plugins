@@ -9,7 +9,7 @@ const object = (properties: Record<string, unknown>, required: string[]) => ({
 }) as const
 
 export const PrTracker = Rpc.define({
-  id: "kit.pr-tracker",
+  id: "simpod.pr-tracker",
   methods: {
     untrack: {
       input: object({ sessionID: string, url: string }, ["sessionID", "url"]),
