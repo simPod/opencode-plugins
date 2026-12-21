@@ -14,6 +14,7 @@ const b: Pr = { ...a, provider: "github", number: 2, url: "https://github.com/ac
 const standalone: Pr = {
   ...a, number: 3, url: a.url.replace(/1$/, "3"), title: "Standalone MR", isDraft: false, statusCheckRollup: [],
 }
+const saved: Pr = { ...a, number: 4, url: a.url.replace(/1$/, "4"), title: "Saved MR" }
 const [store, setStore] = createStore({
   roots: { A: [a.url, standalone.url], B: [b.url] },
   prs: { [a.url]: a, [b.url]: b, [standalone.url]: standalone },
@@ -26,7 +27,7 @@ let isApproved = false
 let relationships: Pr["relationships"]
 let otherRelationships: Pr["relationships"]
 let openThreads: Pr["openThreads"]
-let refreshFails = false
+let refreshFails = true
 let pendingRefresh: Promise<void> | undefined
 const { mrReference } = await import("./request")
 mock.module("./request", () => ({
@@ -37,7 +38,7 @@ mock.module("./request", () => ({
     if (url === standalone.url) return { ...standalone, relationships: otherRelationships }
     if (pendingRefresh) await pendingRefresh
     if (refreshFails) return undefined
-    const pr = url === a.url ? a : b
+    const pr = url === a.url ? a : url === b.url ? b : saved
     return {
       ...pr, hasConflicts, isDraft, isApproved, relationships, openThreads,
       statusCheckRollup: conclusion ? [{ status: "COMPLETED", conclusion }] : pr.statusCheckRollup,
@@ -45,7 +46,7 @@ mock.module("./request", () => ({
   },
 }))
 const { default: plugin } = await import("./index")
-const [route, setRoute] = createSignal<ReturnType<Plugin.Context["ui"]["router"]["current"]>>({ type: "session", sessionID: "A" })
+const [route, setRoute] = createSignal<ReturnType<Plugin.Context["ui"]["router"]["current"]>>({ type: "session", sessionID: "C" })
 type Sidebar = (props: { sessionID: string }) => ReturnType<Parameters<Plugin.Context["ui"]["slot"]>[0]["render"]>
 let sidebar: Sidebar | undefined
 const prompts: Parameters<Plugin.Context["client"]["session"]["prompt"]>[0][] = []
@@ -56,7 +57,7 @@ const context = {
   location: { directory: "/example/widget" },
   storage: {
     memory: () => [store, (mutate: (draft: typeof store) => void) => setStore(produce(mutate))],
-    store: () => [{ roots: {} }, async () => {}],
+    store: () => [{ roots: { C: [saved.url] } }, async () => {}],
   },
   keymap: { layer: () => {} },
   client: {
@@ -80,7 +81,7 @@ const context = {
     },
   },
   theme: {
-    text: { base: "#ffffff", muted: "#aaaaaa", accent: "#8aadf4" },
+    text: { base: "#ffffff", muted: "#aaaaaa", accent: "#8aadf4", feedback: { error: { base: "#ed8796" } } },
     background: { action: { primary: { hovered: "#333333" } } },
   },
 } as unknown as Plugin.Context
@@ -106,8 +107,8 @@ Object.defineProperty(globalThis, "clearInterval", { value: (handle?: ReturnType
 const unload = await plugin.setup(context)
 assert(sidebar !== undefined)
 const renderSidebar = sidebar
-const view = await testRender(() => [renderSidebar({ sessionID: "A" }), renderSidebar({ sessionID: "B" })], {
-  width: 34, height: 12, useMouse: true,
+const view = await testRender(() => ["A", "B", "C"].map((sessionID) => renderSidebar({ sessionID })), {
+  width: 34, height: 14, useMouse: true,
 })
 async function advance(milliseconds: number) {
   const target = now + milliseconds
@@ -147,6 +148,16 @@ async function clickMergeButtons(rowLabel: string, sessionID: string, url: strin
 }
 
 try {
+  await advance(0)
+  assert.match(view.captureCharFrame(), /PR Tracker.*\nCould not load tracked requests/)
+  assert.doesNotMatch(view.captureCharFrame(), /!4 Saved MR/)
+
+  refreshFails = false
+  await advance(45_000)
+  assert.match(view.captureCharFrame(), /!4 Saved MR/)
+  assert.doesNotMatch(view.captureCharFrame(), /Could not load tracked requests/)
+
+  setRoute({ type: "session", sessionID: "A" })
   await advance(0)
   assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
   assert.match(view.captureCharFrame(), /!1 Session A *\n +◌ ◇ \| \[\] \[✓\]/)
@@ -205,9 +216,11 @@ try {
   await advance(60_000)
   assert.match(view.captureCharFrame(), /2 MRs · 1m ago · ↻30s/)
   assert.match(view.captureCharFrame(), /!1 Session A.*\n +●/)
+  assert.match(view.captureCharFrame(), /Could not load tracked requests/)
   refreshFails = false
   await advance(30_000)
   assert.match(view.captureCharFrame(), /2 MRs · now/)
+  assert.doesNotMatch(view.captureCharFrame(), /Could not load tracked requests/)
 
   setStore("roots", "A", [standalone.url, a.url])
   relationships = { remaining: 0, blocksOpenRequest: true }
