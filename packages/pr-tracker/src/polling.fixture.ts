@@ -92,7 +92,7 @@ const nativeInterval = globalThis.setInterval
 const nativeClear = globalThis.clearInterval
 const date = spyOn(Date, "now").mockImplementation(() => now)
 Object.defineProperty(globalThis, "setInterval", { value: (callback: (...args: unknown[]) => void, period?: number, ...args: unknown[]) => {
-  if (period !== 45_000 && period !== 1_000) return nativeInterval(callback, period, ...args)
+  if (period !== 60_000 && period !== 1_000) return nativeInterval(callback, period, ...args)
   // Keep a real handle for type safety; the virtual clock owns polling callbacks.
   const handle = nativeInterval(() => {}, 2_147_483_647)
   handle.unref()
@@ -153,67 +153,79 @@ try {
   assert.doesNotMatch(view.captureCharFrame(), /!4 Saved MR/)
 
   refreshFails = false
-  await advance(45_000)
+  await advance(60_000)
   assert.match(view.captureCharFrame(), /!4 Saved MR/)
   assert.doesNotMatch(view.captureCharFrame(), /Could not load tracked requests/)
 
   setRoute({ type: "session", sessionID: "A" })
   await advance(0)
-  assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
+  assert.match(view.captureCharFrame(), /2 MRs · now · ↻60s/)
   assert.match(view.captureCharFrame(), /!1 Session A *\n +◌ ◇ \| \[\] \[✓\]/)
   assert.match(view.captureCharFrame(), /#2 Session B *\n +◌ ◇ *\n/)
   await clickMergeButtons("!1 Session A", "A", a.url)
+
+  await advance(5_000)
+  conclusion = "SUCCESS"
+  const rows = view.captureCharFrame().split("\n")
+  const countdownRow = rows.findIndex((line) => line.includes("2 MRs · 5s ago · ↻55s"))
+  const countdownLine = rows[countdownRow]
+  assert(countdownLine !== undefined)
+  await view.mockMouse.click(countdownLine.indexOf("↻55s") + 1, countdownRow)
+  await advance(0)
+  assert.match(view.captureCharFrame(), /2 MRs · now · ↻60s/)
+  assert.match(view.captureCharFrame(), /!1 Session A *\n +● ◇/)
+
   lookups.length = 0
   conclusion = "FAILURE"
   hasConflicts = true
   isApproved = true
   relationships = { branchPosition: 4, remaining: 3 }
   openThreads = 12
-  await advance(33_000)
-  assert.match(view.captureCharFrame(), /2 MRs · 33s ago · ↻12s/)
+  await advance(48_000)
+  assert.match(view.captureCharFrame(), /2 MRs · 48s ago · ↻12s/)
   setStore("prs", a.url, "title", "Session A updated")
   await advance(11_999)
   assert.equal(lookups.length, 0)
   const pending = Promise.withResolvers<void>()
   pendingRefresh = pending.promise
   await advance(1)
-  assert.match(view.captureCharFrame(), /2 MRs · 45s ago · ↻…/)
+  assert.match(view.captureCharFrame(), /2 MRs · 1m ago · ↻…/)
   assert(!lookups.includes(undefined), "poll only requests linked to the active session family")
   assert(lookups.includes(a.url), "refresh the active session's saved MR")
   assert(!lookups.includes(b.url), "do not poll a mounted background session")
   pending.resolve()
   pendingRefresh = undefined
   await advance(0)
-  assert.match(view.captureCharFrame(), /2 MRs · now · ↻45s/)
+  assert.match(view.captureCharFrame(), /2 MRs · now · ↻60s/)
   assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +× ⚠ ◇ ≡4 ✉12 ✓/)
 
   conclusion = "SUCCESS"
   relationships = { branchPosition: 2, remaining: 3 }
-  await advance(45_000)
+  await advance(60_000)
   assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ⚠ ◇ ≡2 ↑3 ✉12 ✓/)
 
   relationships = { branchPosition: 1, remaining: 0 }
   otherRelationships = { branchPosition: 2, remaining: 1 }
-  await advance(45_000)
+  await advance(60_000)
   assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ⚠ ◇ ≡1 ✉12 ✓.*\n!3 Standalone MR.*\n +– ≡2/)
 
   otherRelationships = undefined
-  await advance(45_000)
+  await advance(60_000)
   assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +● ⚠ ◇ ≡1 ✉12 ✓/)
 
   isDraft = false
   hasConflicts = false
   isApproved = false
   openThreads = undefined
-  await advance(45_000)
+  await advance(60_000)
   assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ≡1.*\n!3 Standalone MR/)
 
   relationships = undefined
-  await advance(45_000)
+  await advance(60_000)
   assert.match(view.captureCharFrame(), /!1 Session A.*\n +●.*\n!3 Standalone MR/)
 
   refreshFails = true
-  await advance(60_000)
+  await advance(90_000)
   assert.match(view.captureCharFrame(), /2 MRs · 1m ago · ↻30s/)
   assert.match(view.captureCharFrame(), /!1 Session A.*\n +●/)
   assert.match(view.captureCharFrame(), /Could not load tracked requests/)
@@ -224,18 +236,18 @@ try {
 
   setStore("roots", "A", [standalone.url, a.url])
   relationships = { remaining: 0, blocksOpenRequest: true }
-  await advance(45_000)
+  await advance(60_000)
   assert.match(view.captureCharFrame(), /!1 Session A.*\n +● ↓.*\n!3 Standalone MR/)
   relationships = undefined
-  await advance(45_000)
+  await advance(60_000)
   assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +●/)
 
   lookups.length = 0
   setRoute({ type: "session", sessionID: "B" })
-  await advance(45_000)
+  await advance(60_000)
   assert(lookups.includes(b.url))
   assert(!lookups.includes(a.url))
-  assert.match(view.captureCharFrame(), /1 PR · now · ↻45s/)
+  assert.match(view.captureCharFrame(), /1 PR · now · ↻60s/)
   assert.doesNotMatch(view.captureCharFrame(), /2 MRs[^\n]*↻/)
   await clickMergeButtons("#2 Session B", "B", b.url)
   lookups.length = 0
@@ -247,10 +259,10 @@ try {
   await advance(0)
   lookups.length = 0
   view.renderer.destroy()
-  await advance(45_000)
+  await advance(60_000)
   assert.equal(lookups.length, 0, "disposing an active slot stops its polling")
   if (typeof unload === "function") unload()
-  await advance(45_000)
+  await advance(60_000)
   assert.equal(lookups.length, 0, "unloading does not restart polling")
 } finally {
   view.renderer.destroy()

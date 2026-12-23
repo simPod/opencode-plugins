@@ -3,7 +3,7 @@
 Tracks GitHub pull requests and GitLab merge requests created or updated by a
 session or its subagents in the OpenCode V2 TUI sidebar. The checked-out branch
 alone does not link a request to a session. Request state and CI status are
-refreshed when the session tab is accessed and every 45 seconds while that
+refreshed when the session tab is accessed and every minute while that
 session is active. Polling stops when you leave the session or the sidebar is
 removed. Merged and closed requests are
 hidden. GitHub requests use `#123`; GitLab requests use `!123`.
@@ -12,7 +12,8 @@ oldest displayed request's last successful status check. A failed refresh
 leaves the previous age running. `unknown` means at least one displayed
 request has no recorded check.
 In the active session, `↻12s` means the next poll is due in 12 seconds.
-`↻…` means a poll is running.
+Click the countdown to refresh now and start a new one-minute countdown.
+`↻…` means a refresh is running.
 
 Below each request title, the first icon shows CI: `●` passed, `◌` pending,
 `×` failed or canceled, and `–` no reported checks. Other indicators follow
