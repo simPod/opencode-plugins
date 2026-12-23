@@ -9,7 +9,7 @@ import { createHistoryReader } from "./history"
 import { PrTracker } from "./rpc"
 
 const STALE_MS = 15_000
-const POLL_MS = 45_000
+const POLL_MS = 60_000
 const CLOCK_TICK_MS = 1_000
 type RequestSnapshot = Pr & { checkedAt?: number }
 type TrackedRequests = {
@@ -291,8 +291,8 @@ export default Plugin.define({
       if (pr) return { ...pr, checkedAt: Date.now() }
     }
     const inFlight = new Map<string, Promise<RequestSnapshot | undefined>>()
-    const load = (url: string, requestDirectory: string) => {
-      if (Date.now() - (loadAttempts[url]?.checkedAt ?? 0) < STALE_MS) return Promise.resolve(state.prs[url])
+    const load = (url: string, requestDirectory: string, force = false) => {
+      if (!force && Date.now() - (loadAttempts[url]?.checkedAt ?? 0) < STALE_MS) return Promise.resolve(state.prs[url])
       const active = inFlight.get(url)
       if (active) return active
       const request = fetchSnapshot(state.directories?.[url] ?? requestDirectory, url)
@@ -381,9 +381,9 @@ export default Plugin.define({
       return request
     }
 
-    const refresh = async (root: string) => {
+    const refresh = async (root: string, force: boolean) => {
       if (disposed) return
-      const prs = (await Promise.all(trackedUrls(root).map((url) => load(url, sessionDirectory(root))))).filter(
+      const prs = (await Promise.all(trackedUrls(root).map((url) => load(url, sessionDirectory(root), force)))).filter(
         (pr) => pr !== undefined,
       )
       if (disposed || !prs.some((pr) => changed(state.prs[pr.url], pr))) return
@@ -516,7 +516,8 @@ export default Plugin.define({
       render: (props) => {
         const root = () => rootOf(props.sessionID)
         const [now, setNow] = createSignal(Date.now())
-        const [pollStatus, setPollStatus] = createSignal<() => string>()
+        const [countdown, setCountdown] = createSignal<{ label: () => string; refresh: () => void }>()
+        const [countdownHovered, setCountdownHovered] = createSignal(false)
         createEffect(() => {
           const route = context.ui.router.current()
           if (route.type !== "session" || route.sessionID !== props.sessionID) return
@@ -524,25 +525,33 @@ export default Plugin.define({
           const currentRoot = root()
           const [nextPollAt, setNextPollAt] = createSignal(Date.now() + POLL_MS)
           const [pendingPolls, setPendingPolls] = createSignal(0)
-          setPollStatus(() => () => {
-            if (pendingPolls() > 0) return " · ↻…"
-            const seconds = Math.max(0, Math.ceil((nextPollAt() - now()) / 1000))
-            return ` · ↻${seconds}s`
-          })
-          const poll = () => {
+          const poll = (force = false) => {
             const startedAt = Date.now()
             setNextPollAt(startedAt + POLL_MS)
             setNow(startedAt)
             setPendingPolls((pending) => pending + 1)
-            void Promise.allSettled([refresh(currentRoot), recover(sessionID)]).then(() => {
+            void Promise.allSettled([refresh(currentRoot, force), recover(sessionID)]).then(() => {
               setPendingPolls((pending) => pending - 1)
             })
           }
           untrack(poll)
-          const pollTimer = setInterval(poll, POLL_MS)
+          let pollTimer = setInterval(poll, POLL_MS)
           const clock = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS)
+          setCountdown({
+            label: () => {
+              if (pendingPolls() > 0) return "↻…"
+              const seconds = Math.max(0, Math.ceil((nextPollAt() - now()) / 1000))
+              return `↻${seconds}s`
+            },
+            refresh: () => {
+              clearInterval(pollTimer)
+              poll(true)
+              pollTimer = setInterval(poll, POLL_MS)
+            },
+          })
           onCleanup(() => {
-            setPollStatus(undefined)
+            setCountdown(undefined)
+            setCountdownHovered(false)
             clearInterval(pollTimer)
             clearInterval(clock)
           })
@@ -573,12 +582,31 @@ export default Plugin.define({
           <>
             {list().length > 0 || loadFailed() ? (
               <box>
-                <text fg={context.theme.text.base}>
-                  <b>{list().length > 0 ? requestHeading() : "PR Tracker"}</b>
-                  <span style={{ fg: context.theme.text.muted }}>
-                    {list().length > 0 ? ` · ${lastChecked(list(), now())}` : undefined}{pollStatus()?.()}
-                  </span>
-                </text>
+                <box flexDirection="row">
+                  <text fg={context.theme.text.base} wrapMode="none">
+                    <b>{list().length > 0 ? requestHeading() : "PR Tracker"}</b>
+                    <span style={{ fg: context.theme.text.muted }}>
+                      {list().length > 0 ? ` · ${lastChecked(list(), now())}` : undefined}
+                      {countdown() ? " · " : undefined}
+                    </span>
+                  </text>
+                  {countdown() && (
+                    <text
+                      fg={countdownHovered() ? context.theme.text.base : context.theme.text.muted}
+                      flexShrink={0}
+                      selectable={false}
+                      wrapMode="none"
+                      onMouseOver={() => setCountdownHovered(true)}
+                      onMouseOut={() => setCountdownHovered(false)}
+                      onMouseUp={(event) => {
+                        event.stopPropagation()
+                        if (event.button === 0 && !event.isDragging) countdown()?.refresh()
+                      }}
+                    >
+                      {countdown()?.label()}
+                    </text>
+                  )}
+                </box>
                 {loadFailed() && (
                   <text fg={context.theme.text.feedback.error.base} wrapMode="word">
                     Could not load tracked requests
