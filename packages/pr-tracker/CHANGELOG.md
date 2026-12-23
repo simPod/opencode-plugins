@@ -7,9 +7,13 @@
 - Add GitHub pull request URLs to `/mr-untrack`, alongside GitLab merge request
   URLs. Persist exclusions to prevent automatic or historical recovery from
   restoring the link; explicitly tracking a GitLab MR again clears its exclusion.
-- Expose the same operation through the `kit.pr-tracker.untrack` server RPC,
+- Expose the same operation through the `simpod.pr-tracker.untrack` server RPC,
   which validates the session location and waits for the owning TUI plugin to
   persist the removal.
+- **Breaking:** Use the `simpod.pr-tracker` prefix for the plugin IDs, command
+  IDs, and RPC namespace. To keep saved links and exclusions, stop OpenCode and
+  rename `plugin.kit.pr-tracker.*.json` to `plugin.simpod.pr-tracker.*.json` in
+  the [TUI state directory](README.md#upgrade-from-kitpr-tracker).
 
 ## 0.1.1
 

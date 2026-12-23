@@ -169,7 +169,7 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
 }
 
 export default Plugin.define({
-  id: "kit.pr-tracker",
+  id: "simpod.pr-tracker",
   setup: async (context) => {
     const location = context.location ?? context.data.location.default()
     const directory = location.directory
@@ -183,7 +183,6 @@ export default Plugin.define({
         rootIDs: {} as Record<string, string>,
       },
     })
-    // Keep the existing key so links saved with /mr-track remain available.
     const [tracked, updateTracked] = context.storage.store("manual-mrs-v1", {
       initial: { roots: {} as Record<string, string[]>, excluded: {} as Record<string, string[]> },
     })
@@ -395,7 +394,7 @@ export default Plugin.define({
     context.keymap.layer(() => ({
       mode: "global",
       commands: [{
-        id: "kit.pr-tracker.track",
+        id: "simpod.pr-tracker.track",
         title: "Track a merge request",
         group: "GitLab",
         palette: true,
@@ -447,7 +446,7 @@ export default Plugin.define({
           }
         },
       }, {
-        id: "kit.pr-tracker.untrack",
+        id: "simpod.pr-tracker.untrack",
         title: "Stop tracking a pull request or merge request",
         group: "Pull requests",
         palette: true,

@@ -11,7 +11,7 @@ type Completion = {
 const TIMEOUT_MS = 15_000
 
 export default Plugin.define({
-  id: "kit.pr-tracker.server",
+  id: "simpod.pr-tracker.server",
   async setup(context) {
     const pending = new Map<string, {
       rootSessionID: string

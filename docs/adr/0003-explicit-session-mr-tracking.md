@@ -32,6 +32,8 @@ request event to TUI clients at that location. The TUI validates the session
 family and location and performs the write to its own durable store. The RPC
 waits for the TUI acknowledgement and does not keep a server-side mirror.
 
+The RPC is now `simpod.pr-tracker.untrack`; the removal protocol is unchanged.
+
 Recognize bounded script subprocess results as described in
 [Structured script MR results](0004-structured-script-mr-results.md). Keep the
 explicit action for scripts that do not provide this evidence.
