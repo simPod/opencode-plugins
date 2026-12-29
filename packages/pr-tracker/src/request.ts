@@ -127,6 +127,15 @@ async function githubDetails(
   }
 }
 
+function githubApproved(decision: unknown, latestReviews: unknown): boolean | undefined {
+  if (typeof decision !== "string" || !Array.isArray(latestReviews)) return undefined
+  if (decision !== "") return decision === "APPROVED"
+  // A repository with no review requirement reports no decision, so the reviewers' latest reviews decide.
+  const states = latestReviews.map((review: unknown) =>
+    typeof review === "object" && review !== null && "state" in review ? review.state : undefined)
+  return states.includes("APPROVED") && !states.includes("CHANGES_REQUESTED")
+}
+
 async function github(directory: string, reference?: Reference): Promise<Pr | undefined> {
   const cwd = reference?.value?.startsWith("https://") && !existsSync(directory) ? process.cwd() : directory
   const parsed = await run(
@@ -136,17 +145,22 @@ async function github(directory: string, reference?: Reference): Promise<Pr | un
     "view",
     ...(reference?.value ? [reference.value] : []),
     "--json",
-    "number,url,state,title,isDraft,mergedAt,statusCheckRollup,mergeable,id,baseRefName,headRefName,isCrossRepository",
+    "number,url,state,title,isDraft,mergedAt,statusCheckRollup,mergeable,id,baseRefName,headRefName,isCrossRepository," +
+      "reviewDecision,latestReviews",
   )
   if (typeof parsed !== "object" || parsed === null) return undefined
   if (!("number" in parsed) || typeof parsed.number !== "number" || !("url" in parsed) || typeof parsed.url !== "string")
     return undefined
-  const { id, baseRefName, headRefName, isCrossRepository, ...request } = parsed as Pr & Record<string, unknown>
+  const { id, baseRefName, headRefName, isCrossRepository, reviewDecision, latestReviews, ...request } =
+    parsed as Pr & Record<string, unknown>
   return {
     ...request,
     provider: "github",
     hasConflicts: "mergeable" in parsed && parsed.mergeable === "CONFLICTING",
-    ...(request.state === "OPEN" ? await githubDetails(cwd, request.url, id, parsed) : {}),
+    ...(request.state === "OPEN" ? {
+      isApproved: githubApproved(reviewDecision, latestReviews),
+      ...await githubDetails(cwd, request.url, id, parsed),
+    } : {}),
   }
 }
 

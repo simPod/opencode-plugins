@@ -244,6 +244,24 @@ describe("fetchPr", () => {
     }
   })
 
+  test("reports GitHub approval from the review decision, or from the latest reviews when no review is required", async () => {
+    for (const [reviewDecision, states, expected] of [
+      ["APPROVED", ["APPROVED", "CHANGES_REQUESTED"], true],
+      ["REVIEW_REQUIRED", ["APPROVED"], false],
+      ["", ["APPROVED", "COMMENTED"], true],
+      ["", ["APPROVED", "CHANGES_REQUESTED"], false],
+      ["", ["COMMENTED"], false],
+    ] as const) {
+      const request = await fetch(pull.url, {
+        githubExit: 0,
+        github: { ...pull, reviewDecision, latestReviews: states.map(state => ({ state, author: { login: "reviewer" } })) },
+      })
+      assert(request !== null)
+      assert.equal(request.isApproved, expected, `${reviewDecision} ${states}`)
+      assert(!("latestReviews" in request), "reviewer data stays out of the saved request")
+    }
+  })
+
   test("keeps branch position separate from explicit, indirect and closed prerequisites", async () => {
     const root = { ...mr, project_id: 7, target_branch: "feature/base" }
     const base = {

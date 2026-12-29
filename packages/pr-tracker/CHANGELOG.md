@@ -8,6 +8,7 @@
   requests, and sort them as GitLab merge requests are sorted. The data comes
   from the query that already counts review threads; only a stacked pull
   request needs one more query for each request below it.
+- Show the approval mark for GitHub pull requests.
 - Add GitHub pull request URLs to `/mr-untrack`, alongside GitLab merge request
   URLs. Persist exclusions to prevent automatic or historical recovery from
   restoring the link; explicitly tracking a GitLab MR again clears its exclusion.
