@@ -395,35 +395,41 @@ export default Plugin.define({
       mode: "global",
       commands: [{
         id: "simpod.pr-tracker.track",
-        title: "Track a merge request",
-        group: "GitLab",
+        title: "Track a pull request or merge request",
+        group: "Pull requests",
         palette: true,
         slash: { name: "mr-track", arguments: true },
         enabled: () => context.ui.router.current().type === "session",
         run: async (input) => {
           const route = context.ui.router.current()
           if (route.type !== "session") {
-            context.ui.toast.show({ message: "Open a session before tracking a merge request.", variant: "error" })
+            context.ui.toast.show({ message: "Open a session before tracking a request.", variant: "error" })
             return
           }
-          const value = input?.trim() || await context.ui.dialog.prompt({ title: "Track a merge request", placeholder: "GitLab MR URL" })
+          const value = input?.trim() || await context.ui.dialog.prompt({
+            title: "Track a pull request or merge request", placeholder: "GitHub PR or GitLab MR URL",
+          })
           if (value === undefined) return
-          const reference = mrReference(value.trim())
-          if (!reference) {
-            context.ui.toast.show({ message: "Enter a full GitLab merge request URL.", variant: "error" })
+          const requested = canonicalRequestUrl(value.trim())
+          if (!requested) {
+            context.ui.toast.show({ message: "Enter a full GitHub pull request or GitLab merge request URL.", variant: "error" })
             return
           }
+          const provider = mrReference(requested) ? "gitlab" : "github"
           try {
             const session = await context.client.session.get({ sessionID: route.sessionID })
             const root = await sessionRoot(route.sessionID)
-            const pr = await fetchSnapshot(session.location.directory, reference)
-            if (!pr || pr.provider !== "gitlab") {
-              context.ui.toast.show({ message: "Cannot load this MR. Check the URL and glab sign-in.", variant: "error" })
+            const pr = await fetchSnapshot(session.location.directory, requested)
+            if (!pr || pr.provider !== provider) {
+              context.ui.toast.show({
+                message: `Cannot load this request. Check the URL and ${provider === "gitlab" ? "glab" : "gh"} sign-in.`,
+                variant: "error",
+              })
               return
             }
             if (disposed) return
             const url = canonicalRequestUrl(pr.url)
-            if (!url) throw new Error("Invalid canonical MR URL")
+            if (!url) throw new Error("Invalid canonical request URL")
             await mutateTracked((draft) => {
               draft.excluded[root.id] = (draft.excluded[root.id] ?? []).filter((excluded) => excluded !== url)
               draft.roots[root.id] = [...new Set([...(draft.roots[root.id] ?? []), url])]
@@ -437,12 +443,13 @@ export default Plugin.define({
               draft.directories ??= {}
               draft.directories[url] = session.location.directory
             })
+            const number = `${provider === "gitlab" ? "!" : "#"}${pr.number}`
             context.ui.toast.show({
-              message: pr.state === "OPEN" ? `Tracked !${pr.number}.` : `Tracked !${pr.number}. Closed and merged MRs stay hidden.`,
+              message: pr.state === "OPEN" ? `Tracked ${number}.` : `Tracked ${number}. Closed and merged requests stay hidden.`,
               variant: pr.state === "OPEN" ? "success" : "info",
             })
           } catch {
-            context.ui.toast.show({ message: "Cannot track this MR. Check the session, glab sign-in, and local storage.", variant: "error" })
+            context.ui.toast.show({ message: "Cannot track this request. Check the session, CLI sign-in, and local storage.", variant: "error" })
           }
         },
       }, {
