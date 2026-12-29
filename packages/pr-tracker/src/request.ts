@@ -1,6 +1,8 @@
 import type { Reference } from "./reference"
 import { existsSync } from "node:fs"
-import { gitlabRelationships, type GitLabRelationships } from "./gitlab_relationships"
+import { GITHUB_NEIGHBORS, githubRelationships, isPullRequest, type PullRequest } from "./github_relationships"
+import { gitlabRelationships } from "./gitlab_relationships"
+import type { Relationships } from "./relationships"
 
 type Check = { status?: string; conclusion?: string }
 export type Pr = {
@@ -13,7 +15,7 @@ export type Pr = {
   isApproved?: boolean
   hasConflicts?: boolean
   openThreads?: number
-  relationships?: GitLabRelationships
+  relationships?: Relationships
   mergedAt?: string
   statusCheckRollup: Check[]
 }
@@ -70,8 +72,9 @@ export function canonicalRequestUrl(value: string): string | undefined {
   }
 }
 
-const GITHUB_REVIEW_THREADS = `
-  query($id: ID!, $endCursor: String) {
+// One query per open pull request: every tracked request is polled each minute against GitHub's hourly quota.
+const GITHUB_DETAILS = `
+  query($id: ID!, $owner: String!, $name: String!, $base: String!, $head: String!, $endCursor: String) {
     node(id: $id) {
       ... on PullRequest {
         reviewThreads(first: 100, after: $endCursor) {
@@ -80,16 +83,21 @@ const GITHUB_REVIEW_THREADS = `
         }
       }
     }
+    ${GITHUB_NEIGHBORS}
   }
 `
 
-async function githubOpenThreads(cwd: string, id: string): Promise<number | undefined> {
-  const pages = await run(cwd, "gh", "api", "graphql", "--hostname", "github.com", "--paginate", "--slurp",
-    "-f", `query=${GITHUB_REVIEW_THREADS}`, "-f", `id=${id}`)
-  if (!Array.isArray(pages) || pages.length === 0) return undefined
+const GITHUB_ANCESTOR = `
+  query($owner: String!, $name: String!, $base: String!, $head: String!) {
+    ${GITHUB_NEIGHBORS}
+  }
+`
 
+type GitHubPage = { data?: { node?: { reviewThreads?: { nodes?: unknown } }; repository?: unknown } } | null
+
+function githubOpenThreads(pages: GitHubPage[]): number | undefined {
   let open = 0
-  for (const page of pages as ({ data?: { node?: { reviewThreads?: { nodes?: unknown } } } } | null)[]) {
+  for (const page of pages) {
     const nodes = page?.data?.node?.reviewThreads?.nodes
     if (!Array.isArray(nodes)) return undefined
     for (const thread of nodes as unknown[]) {
@@ -101,6 +109,24 @@ async function githubOpenThreads(cwd: string, id: string): Promise<number | unde
   return open
 }
 
+async function githubDetails(
+  cwd: string, url: string, id: unknown, pull: unknown,
+): Promise<Pick<Pr, "openThreads" | "relationships">> {
+  const repository = url.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/\d+$/)
+  if (!repository || typeof id !== "string" || !isPullRequest(pull)) return {}
+  const graphql = (query: string, { baseRefName, headRefName }: PullRequest, ...options: string[]) =>
+    run(cwd, "gh", "api", "graphql", "--hostname", "github.com", ...options, "-f", `query=${query}`,
+      "-f", `owner=${repository[1]}`, "-f", `name=${repository[2]}`, "-f", `base=${baseRefName}`, "-f", `head=${headRefName}`)
+
+  const pages = await graphql(GITHUB_DETAILS, pull, "--paginate", "--slurp", "-f", `id=${id}`)
+  if (!Array.isArray(pages) || pages.length === 0) return {}
+  return {
+    openThreads: githubOpenThreads(pages),
+    relationships: await githubRelationships(pull, pages[0]?.data?.repository, async ancestor =>
+      (await graphql(GITHUB_ANCESTOR, ancestor) as GitHubPage | undefined)?.data?.repository),
+  }
+}
+
 async function github(directory: string, reference?: Reference): Promise<Pr | undefined> {
   const cwd = reference?.value?.startsWith("https://") && !existsSync(directory) ? process.cwd() : directory
   const parsed = await run(
@@ -110,18 +136,17 @@ async function github(directory: string, reference?: Reference): Promise<Pr | un
     "view",
     ...(reference?.value ? [reference.value] : []),
     "--json",
-    "number,url,state,title,isDraft,mergedAt,statusCheckRollup,mergeable,id",
+    "number,url,state,title,isDraft,mergedAt,statusCheckRollup,mergeable,id,baseRefName,headRefName,isCrossRepository",
   )
   if (typeof parsed !== "object" || parsed === null) return undefined
   if (!("number" in parsed) || typeof parsed.number !== "number" || !("url" in parsed) || typeof parsed.url !== "string")
     return undefined
-  const { id, ...request } = parsed as Pr & { id?: unknown }
+  const { id, baseRefName, headRefName, isCrossRepository, ...request } = parsed as Pr & Record<string, unknown>
   return {
     ...request,
     provider: "github",
     hasConflicts: "mergeable" in parsed && parsed.mergeable === "CONFLICTING",
-    openThreads: request.state === "OPEN" && request.url.startsWith("https://github.com/") && typeof id === "string"
-      ? await githubOpenThreads(cwd, id) : undefined,
+    ...(request.state === "OPEN" ? await githubDetails(cwd, request.url, id, parsed) : {}),
   }
 }
 
