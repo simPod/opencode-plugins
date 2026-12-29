@@ -106,17 +106,17 @@ the wrapper's exit status. Raw output without an inner exit code, suppressed
 output without a recoverable URL target, and unsupported script invocations
 remain manual-only.
 
-For these cases, run `/mr-track <GitLab MR URL>` in the owning session.
-The command validates the MR with `glab` and saves its
+For these cases, run `/mr-track <GitHub PR URL or GitLab MR URL>` in the owning
+session. The command validates the request with `gh` or `glab` and saves its
 canonical URL for that session family. Explicit links survive TUI restarts and
-do not appear in unrelated sessions. Closed and merged MRs remain hidden. Running
-the command from the palette prompts for a URL.
+do not appear in unrelated sessions. Closed and merged requests remain hidden.
+Running the command from the palette prompts for a URL.
 
 Run `/mr-untrack <GitLab MR URL or GitHub PR URL>` in the owning session to
 remove one request link from that session family. Removal does not contact
 GitHub or GitLab and does not change the remote request. The exclusion is saved
 across restarts and prevents command or history recovery from restoring the
-link. `/mr-track` can explicitly restore GitLab links. Other links and unrelated
+link. `/mr-track` can explicitly restore the link. Other links and unrelated
 session families are unchanged.
 
 ## Install

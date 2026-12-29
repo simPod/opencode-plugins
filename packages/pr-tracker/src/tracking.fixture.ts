@@ -9,10 +9,13 @@ import type { Pr } from "./request"
 
 const mode = process.argv[2]
 const pr: Pr = {
-  provider: "gitlab", number: 42, url: "https://code.example.com/acme/widget/-/merge_requests/42",
-  title: "Explicitly tracked change", state: mode === "closed" ? "MERGED" : "OPEN",
+  ...(mode === "github"
+    ? { provider: "github", url: "https://github.com/acme/widget/pull/42" }
+    : { provider: "gitlab", url: "https://code.example.com/acme/widget/-/merge_requests/42" }),
+  number: 42, title: "Explicitly tracked change", state: mode === "closed" ? "MERGED" : "OPEN",
   isDraft: false, statusCheckRollup: [],
 }
+const row = mode === "github" ? "#42" : "!42"
 const branchPr: Pr = { ...pr, number: 23034, url: pr.url.replace(/42$/, "23034"), title: "Unrelated checkout branch" }
 const lookups: string[] = []
 const actual = await import("./request")
@@ -123,7 +126,7 @@ async function frame() {
   for (let attempt = 0; attempt < 50; attempt++) {
     await Bun.sleep(10)
     await active.view.renderOnce()
-    if (active.view.captureCharFrame().includes("!42")) break
+    if (active.view.captureCharFrame().includes(row)) break
   }
   return active.view.captureCharFrame()
 }
@@ -157,7 +160,7 @@ try {
       assert.equal(lookups.at(-1), "/example/moved-worktree", "use the moved session event's directory for MR lookup")
     }
   } else if (mode === "invalid") {
-    for (const input of ["42", "https://github.com/acme/widget/pull/42", "https://user:secret@code.example.com/acme/widget/-/merge_requests/42"])
+    for (const input of ["42", "https://github.com/acme/widget/issues/42", "https://user:secret@code.example.com/acme/widget/-/merge_requests/42"])
       await active.command.run(input)
     assert.equal(lookups.length, 0)
   } else if (mode !== "recovered") {
@@ -180,20 +183,20 @@ try {
       assert(!(await frame()).includes("!42"))
       assert.match(toasts.at(-1)?.message ?? "", /hidden/)
     } else {
-      assert.equal((await frame()).match(/!42/g)?.length, 1)
+      assert.equal((await frame()).split(row).length, 2)
       if (mode === "track") {
         await active.command.run(pr.url)
         assert.deepEqual(unwrap(durable.roots), { root: [pr.url] })
       }
       setRoute({ type: "session", sessionID: "other" })
       const unrelated = await frame()
-      assert(!unrelated.includes("!42"), "do not attach an MR to unrelated sessions sharing the same checkout")
+      assert(!unrelated.includes(row), "do not attach an MR to unrelated sessions sharing the same checkout")
       assert(!unrelated.includes("!23034"), "do not discover the shared checkout branch for an unrelated session")
       stop()
       setRoute({ type: "session", sessionID: "child" })
       historyAvailable = false
       active = await start()
-      assert.equal((await frame()).match(/!42/g)?.length, 1, "restore the saved link with empty runtime state and unavailable history after restart")
+      assert.equal((await frame()).split(row).length, 2, "restore the saved link with empty runtime state and unavailable history after restart")
     }
   }
 } finally {
