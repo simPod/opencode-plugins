@@ -28,8 +28,9 @@ the CI icon:
   through a GitLab merge dependency.
 - `✉2` counts unresolved review threads. Replies, ordinary
   comments, resolved threads, and system entries do not add to the count.
-- `✓` means a reviewer has approved and GitLab reports all approval
-  requirements are met.
+- `✓` means a reviewer has approved and the provider reports all approval
+  requirements are met. In a GitHub repository with no review requirement,
+  no reviewer's latest review may request changes.
 
 The tracker follows target branches within one GitHub repository or GitLab
 project, and GitLab merge dependencies, including requests outside the
