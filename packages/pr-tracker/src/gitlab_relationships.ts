@@ -1,3 +1,5 @@
+import type { Relationships } from "./relationships"
+
 type GitLabApi = (endpoint: string) => Promise<unknown>
 
 type MergeRequest = {
@@ -8,12 +10,6 @@ type MergeRequest = {
   source_branch?: string
   target_branch?: string
   detailed_merge_status?: string
-}
-
-export type GitLabRelationships = {
-  branchPosition?: number
-  remaining?: number
-  blocksOpenRequest?: true
 }
 
 function isMergeRequest(value: unknown): value is MergeRequest {
@@ -34,7 +30,7 @@ function requestKey(mr: MergeRequest) {
 
 const MAX_PREREQUISITE_REQUESTS = 32
 
-export async function gitlabRelationships(api: GitLabApi, input: unknown): Promise<GitLabRelationships | undefined> {
+export async function gitlabRelationships(api: GitLabApi, input: unknown): Promise<Relationships | undefined> {
   if (!isMergeRequest(input)) return
 
   const defaultBranches = new Map<number, Promise<unknown>>()
@@ -136,7 +132,7 @@ export async function gitlabRelationships(api: GitLabApi, input: unknown): Promi
   const branchPosition = position !== 1 || branchChildren?.length ? position : undefined
   if (!hasPrerequisites && !blocksOpenRequest && branchPosition === undefined) return
 
-  const relationships: GitLabRelationships = {}
+  const relationships: Relationships = {}
   if (branchPosition !== undefined) relationships.branchPosition = branchPosition
   if (!incomplete) relationships.remaining = ancestors.size
   if (blocksOpenRequest) relationships.blocksOpenRequest = true

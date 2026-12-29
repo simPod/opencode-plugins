@@ -10,6 +10,7 @@ let directory: string
 const url = "https://code.example.com/group/team/widget/-/merge_requests/42"
 const mr = { iid: 42, web_url: url, title: "Update widget", state: "opened", draft: false, head_pipeline: { status: "success" } }
 const pull = { number: 7, url: "https://github.com/acme/widget/pull/7", title: "Update widget", state: "OPEN", isDraft: false, statusCheckRollup: [] }
+const openPull = { ...pull, id: "PR_widget_7", baseRefName: "master", headRefName: "feature/widget", isCrossRepository: false }
 
 beforeAll(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "pr-tracker-"))
@@ -19,9 +20,18 @@ beforeAll(async () => {
 ${cli === "gh" ? `if [ "$1 $2" = "api graphql" ]; then
   for argument in "$@"; do
     if [ "$argument" = "id=PR_widget_7" ]; then
-      printf '%s' "$GITHUB_THREADS"
-      exit "$GITHUB_THREADS_EXIT"
+      printf '%s' "$GITHUB_DETAILS"
+      exit "$GITHUB_DETAILS_EXIT"
     fi
+  done
+  for argument in "$@"; do
+    case "$argument" in base=*)
+      exec "$TEST_BUN" --eval '
+        const repository = JSON.parse(process.env.GITHUB_ANCESTORS)[process.argv[1]];
+        if (repository === undefined) process.exit(1);
+        console.log(JSON.stringify({ data: { repository } }));
+      ' "\${argument#base=}" ;;
+    esac
   done
   exit 1
 fi` : `if [ "$1" = "api" ]; then
@@ -70,8 +80,9 @@ afterAll(async () => {
 
 async function fetch(reference?: string | Reference, options: {
   github?: unknown
-  githubThreads?: unknown
-  githubThreadsExit?: number
+  githubDetails?: unknown
+  githubDetailsExit?: number
+  githubAncestors?: Record<string, unknown>
   gitlab?: unknown
   gitlabApiResponses?: Record<string, unknown>
   gitlabApprovals?: { approved: boolean; approved_by: readonly { user: { id: number } }[] }
@@ -97,8 +108,9 @@ async function fetch(reference?: string | Reference, options: {
       DIRECTORY: options.directory ?? directory,
       REFERENCE: JSON.stringify(reference ?? null),
       GITHUB_RESPONSE: typeof options.github === "string" ? options.github : JSON.stringify(options.github ?? pull),
-      GITHUB_THREADS: JSON.stringify(options.githubThreads ?? []),
-      GITHUB_THREADS_EXIT: String(options.githubThreadsExit ?? 0),
+      GITHUB_DETAILS: JSON.stringify(options.githubDetails ?? []),
+      GITHUB_DETAILS_EXIT: String(options.githubDetailsExit ?? 0),
+      GITHUB_ANCESTORS: JSON.stringify(options.githubAncestors ?? {}),
       GITLAB_RESPONSE: typeof options.gitlab === "string" ? options.gitlab : JSON.stringify(options.gitlab ?? mr),
       GITLAB_API_RESPONSES: options.gitlabApiResponses ? JSON.stringify(options.gitlabApiResponses) : "",
       TEST_BUN: process.execPath,
@@ -121,6 +133,28 @@ async function fetch(reference?: string | Reference, options: {
   const stderr = await proc.stderr.text()
   assert.equal(await proc.exited, 0, stderr)
   return JSON.parse(stdout)
+}
+
+const neighbor = (number: number, headRefName: string, baseRefName: string) =>
+  ({ number, headRefName, baseRefName, isCrossRepository: false })
+const bottom = neighbor(3, "feature/base", "master")
+const middle = neighbor(5, "feature/middle", "feature/base")
+const top = { ...openPull, headRefName: "feature/top", baseRefName: "feature/middle" }
+
+function neighbors(parents: unknown[], children: unknown[] = []) {
+  return {
+    defaultBranchRef: { name: "master" },
+    parents: { totalCount: parents.length, nodes: parents },
+    children: { totalCount: children.length, nodes: children },
+  }
+}
+
+async function githubRelationships(github: typeof openPull, repository: unknown, githubAncestors = {}) {
+  const request = await fetch(pull.url, {
+    githubExit: 0, github, githubAncestors,
+    githubDetails: [{ data: { node: { reviewThreads: { nodes: [] } }, repository } }],
+  })
+  return request?.relationships
 }
 
 describe("fetchPr", () => {
@@ -330,8 +364,8 @@ describe("fetchPr", () => {
     const page = (nodes: { isResolved: boolean }[]) => ({ data: { node: { reviewThreads: { nodes } } } })
     const open = await fetch(pull.url, {
       githubExit: 0,
-      github: { ...pull, id: "PR_widget_7", comments: [{ id: "1" }, { id: "2" }, { id: "3" }] },
-      githubThreads: [
+      github: { ...openPull, comments: [{ id: "1" }, { id: "2" }, { id: "3" }] },
+      githubDetails: [
         page([{ isResolved: false }, { isResolved: true }]),
         page([{ isResolved: false }]),
       ],
@@ -340,11 +374,34 @@ describe("fetchPr", () => {
     assert.equal(open.openThreads, 2)
   })
 
+  test("places GitHub pull requests in a branch stack through the open requests that own their base branches", async () => {
+    assert.deepEqual(await githubRelationships(top, neighbors([middle]), { "feature/base": neighbors([bottom]) }),
+      { branchPosition: 3, remaining: 2 })
+    assert.deepEqual(await githubRelationships({ ...openPull, ...bottom, number: 7 }, neighbors([], [middle])),
+      { branchPosition: 1, remaining: 0 })
+    assert.equal(await githubRelationships(openPull, neighbors([])), undefined)
+  })
+
+  test("stacks a GitHub pull request only on one known open request from its own base branch", async () => {
+    const release = neighbor(9, "master", "release/1")
+    assert.equal(await githubRelationships(openPull, neighbors([release])), undefined,
+      "the default branch is a shared base")
+    const fork = { ...neighbor(11, "feature/middle", "master"), isCrossRepository: true }
+    assert.equal(await githubRelationships(top, neighbors([fork])), undefined,
+      "a fork branch with the same name is not the base branch")
+    const backport = neighbor(13, "feature/middle", "release/1")
+    const ancestors = { "feature/base": neighbors([bottom]) }
+    assert.deepEqual(await githubRelationships(top, neighbors([middle, backport]), ancestors), {},
+      "two open requests from the base branch give no position")
+    assert.deepEqual(await githubRelationships(top, neighbors([middle])), {},
+      "an unreadable prerequisite gives no count")
+  })
+
   test("keeps the GitHub request visible when review thread data is unavailable", async () => {
     const request = await fetch(pull.url, {
       githubExit: 0,
-      github: { ...pull, id: "PR_widget_7" },
-      githubThreadsExit: 1,
+      github: openPull,
+      githubDetailsExit: 1,
     })
     assert(request !== null)
     assert.equal(request.openThreads, undefined)
@@ -353,8 +410,8 @@ describe("fetchPr", () => {
   test("does not show unresolved GitHub review threads after the pull request merges", async () => {
     const request = await fetch(pull.url, {
       githubExit: 0,
-      github: { ...pull, id: "PR_widget_7", state: "MERGED" },
-      githubThreads: [{ data: { node: { reviewThreads: { nodes: [{ isResolved: false }] } } } }],
+      github: { ...openPull, state: "MERGED" },
+      githubDetails: [{ data: { node: { reviewThreads: { nodes: [{ isResolved: false }] } } } }],
     })
     assert(request !== null)
     assert.equal(request.openThreads, undefined)

@@ -22,8 +22,8 @@ the CI icon:
 - `⚠` means the provider confirmed a merge conflict.
 - `◇` means the request is marked as a draft.
 - `≡4` means fourth in a branch stack.
-- `↑3` means three prerequisite MRs still need to merge. This is shown when
-  the branch position alone does not give the total.
+- `↑3` means three prerequisite requests still need to merge. This is shown
+  when the branch position alone does not give the total.
 - `↓` means this MR has no remaining prerequisites and blocks another open MR
   through a GitLab merge dependency.
 - `✉2` counts unresolved review threads. Replies, ordinary
@@ -31,10 +31,13 @@ the CI icon:
 - `✓` means a reviewer has approved and GitLab reports all approval
   requirements are met.
 
-The tracker follows GitLab dependencies and same-project target branches,
-including MRs outside the session. Only branch relationships determine the
-stack position. Merged prerequisites and closed or merged dependent MRs do
-not count. The sidebar lists requests with no prerequisites first. Within
+The tracker follows target branches within one GitHub repository or GitLab
+project, and GitLab merge dependencies, including requests outside the
+session. A request is stacked on the one open request whose source branch is
+its target branch. The default branch and a fork's branch of the same name
+never start a stack. Only branch relationships determine the stack position.
+Merged prerequisites and closed or merged dependent requests do not count.
+The sidebar lists requests with no prerequisites first. Within
 each group, requests with confirmed merge conflicts appear last. If those
 criteria tie, stack leaders and MRs that block another open MR come before
 standalone requests. All other ties keep their existing order.
