@@ -5,6 +5,7 @@ import { gitlabRelationships } from "./gitlab_relationships"
 import type { Relationships } from "./relationships"
 
 type Check = { status?: string; conclusion?: string }
+type DiffSize = { additions: number; deletions: number; files: number }
 export type Pr = {
   provider?: "github" | "gitlab"
   number: number
@@ -15,9 +16,16 @@ export type Pr = {
   isApproved?: boolean
   hasConflicts?: boolean
   openThreads?: number
+  diffSize?: DiffSize
   relationships?: Relationships
   mergedAt?: string
   statusCheckRollup: Check[]
+}
+
+function diffSize(additions: unknown, deletions: unknown, files: unknown): DiffSize | undefined {
+  const isCount = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+  if (isCount(additions) && isCount(deletions) && isCount(files)) return { additions, deletions, files }
 }
 
 async function run(cwd: string, ...command: string[]): Promise<unknown> {
@@ -146,22 +154,50 @@ async function github(directory: string, reference?: Reference): Promise<Pr | un
     ...(reference?.value ? [reference.value] : []),
     "--json",
     "number,url,state,title,isDraft,mergedAt,statusCheckRollup,mergeable,id,baseRefName,headRefName,isCrossRepository," +
-      "reviewDecision,latestReviews",
+      "reviewDecision,latestReviews,additions,deletions,changedFiles",
   )
   if (typeof parsed !== "object" || parsed === null) return undefined
   if (!("number" in parsed) || typeof parsed.number !== "number" || !("url" in parsed) || typeof parsed.url !== "string")
     return undefined
-  const { id, baseRefName, headRefName, isCrossRepository, reviewDecision, latestReviews, ...request } =
+  const { id, baseRefName, headRefName, isCrossRepository, reviewDecision, latestReviews,
+    additions, deletions, changedFiles, ...request } =
     parsed as Pr & Record<string, unknown>
   return {
     ...request,
     provider: "github",
     hasConflicts: "mergeable" in parsed && parsed.mergeable === "CONFLICTING",
     ...(request.state === "OPEN" ? {
+      diffSize: diffSize(additions, deletions, changedFiles),
       isApproved: githubApproved(reviewDecision, latestReviews),
       ...await githubDetails(cwd, request.url, id, parsed),
     } : {}),
   }
+}
+
+const GITLAB_DIFF_SIZE = `
+  query($project: ID!, $iid: String!) {
+    project(fullPath: $project) {
+      mergeRequest(iid: $iid) {
+        diffStatsSummary { additions deletions fileCount }
+      }
+    }
+  }
+`
+
+type GitLabDiffResponse = {
+  data?: {
+    project?: {
+      mergeRequest?: { diffStatsSummary?: { additions?: unknown; deletions?: unknown; fileCount?: unknown } }
+    }
+  }
+}
+
+async function gitlabDiffSize(directory: string, repository: string, iid: number): Promise<DiffSize | undefined> {
+  const { host, pathname } = new URL(repository)
+  const response = await run(directory, "glab", "api", "--hostname", host, "graphql",
+    "-f", `query=${GITLAB_DIFF_SIZE}`, "-f", `project=${pathname.slice(1)}`, "-f", `iid=${iid}`) as GitLabDiffResponse | undefined
+  const summary = response?.data?.project?.mergeRequest?.diffStatsSummary
+  return diffSize(summary?.additions, summary?.deletions, summary?.fileCount)
 }
 
 async function gitlabApproved(directory: string, repository: string, iid: number): Promise<boolean | undefined> {
@@ -244,10 +280,11 @@ async function gitlab(directory: string, reference?: Reference): Promise<Pr | un
     : status === "skipped" ? { status: "COMPLETED", conclusion: "SKIPPED" }
     : { status: "IN_PROGRESS" }
   const { host } = new URL(repository)
-  const [isApproved, openThreads, relationships] = parsed.state === "opened" ? await Promise.all([
+  const [isApproved, openThreads, relationships, size] = parsed.state === "opened" ? await Promise.all([
     gitlabApproved(cwd, repository, parsed.iid),
     gitlabOpenThreads(cwd, repository, parsed.iid),
     gitlabRelationships(endpoint => run(cwd, "glab", "api", "--hostname", host, endpoint), parsed),
+    gitlabDiffSize(cwd, repository, parsed.iid),
   ]) : []
   return {
     provider: "gitlab",
@@ -258,6 +295,7 @@ async function gitlab(directory: string, reference?: Reference): Promise<Pr | un
     isDraft: ("draft" in parsed && parsed.draft === true) || ("work_in_progress" in parsed && parsed.work_in_progress === true),
     isApproved,
     openThreads,
+    diffSize: size,
     relationships,
     hasConflicts: ("has_conflicts" in parsed && parsed.has_conflicts === true) ||
       ("detailed_merge_status" in parsed && parsed.detailed_merge_status === "conflict"),

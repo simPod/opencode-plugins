@@ -27,6 +27,7 @@ let isApproved = false
 let relationships: Pr["relationships"]
 let otherRelationships: Pr["relationships"]
 let openThreads: Pr["openThreads"]
+let diffSize: Pr["diffSize"]
 let refreshFails = true
 let pendingRefresh: Promise<void> | undefined
 const { mrReference } = await import("./request")
@@ -40,7 +41,7 @@ mock.module("./request", () => ({
     if (refreshFails) return undefined
     const pr = url === a.url ? a : url === b.url ? b : saved
     return {
-      ...pr, hasConflicts, isDraft, isApproved, relationships, openThreads,
+      ...pr, hasConflicts, isDraft, isApproved, relationships, openThreads, diffSize,
       statusCheckRollup: conclusion ? [{ status: "COMPLETED", conclusion }] : pr.statusCheckRollup,
     }
   },
@@ -81,7 +82,10 @@ const context = {
     },
   },
   theme: {
-    text: { base: "#ffffff", muted: "#aaaaaa", accent: "#8aadf4", feedback: { error: { base: "#ed8796" } } },
+    text: {
+      base: "#ffffff", muted: "#aaaaaa", accent: "#8aadf4",
+      feedback: { success: { muted: "#86a789" }, error: { base: "#ed8796", muted: "#b98686" } },
+    },
     background: { action: { primary: { hovered: "#333333" } } },
   },
 } as unknown as Plugin.Context
@@ -108,7 +112,7 @@ const unload = await plugin.setup(context)
 assert(sidebar !== undefined)
 const renderSidebar = sidebar
 const view = await testRender(() => ["A", "B", "C"].map((sessionID) => renderSidebar({ sessionID })), {
-  width: 34, height: 14, useMouse: true,
+  width: 38, height: 14, useMouse: true,
 })
 async function advance(milliseconds: number) {
   const target = now + milliseconds
@@ -166,6 +170,7 @@ try {
 
   await advance(5_000)
   conclusion = "SUCCESS"
+  diffSize = { additions: 128, deletions: 42, files: 7 }
   const rows = view.captureCharFrame().split("\n")
   const countdownRow = rows.findIndex((line) => line.includes("2 MRs · 5s ago · ↻55s"))
   const countdownLine = rows[countdownRow]
@@ -173,9 +178,27 @@ try {
   await view.mockMouse.click(countdownLine.indexOf("↻55s") + 1, countdownRow)
   await advance(0)
   assert.match(view.captureCharFrame(), /2 MRs · now · ↻60s/)
-  assert.match(view.captureCharFrame(), /!1 Session A *\n +● ◇/)
+  await view.flush()
+  assert.match(view.captureCharFrame(), /!1 Session A *\n +● ◇ \+128 −42 · 7 files +\| \[\] \[✓\]/)
+  const statusSpans = view.captureSpans().lines[2]?.spans
+  assert.deepEqual(statusSpans?.find(span => span.text.includes("+128"))?.fg.toInts(), [134, 167, 137, 255])
+  assert.deepEqual(statusSpans?.find(span => span.text.includes("−42"))?.fg.toInts(), [185, 134, 134, 255])
+
+  view.resize(34, 14)
+  await view.flush()
+  assert.match(view.captureCharFrame(), /!1 Session A *\n +● ◇ \+128 −42 · 7f +\| \[\] \[✓\] *\n!3 Standalone MR/)
+
+  view.resize(27, 14)
+  await view.flush()
+  assert.match(view.captureCharFrame(), /!1 Session A *\n +● ◇ \+128 −42 +\| \[\] \[✓\] *\n!3 Standalone MR/)
+
+  view.resize(20, 14)
+  await view.flush()
+  assert.match(view.captureCharFrame(), /!1 Session A *\n +● ◇ +\| \[\] \[✓\] *\n!3 Standalone MR/)
+  view.resize(38, 14)
 
   lookups.length = 0
+  diffSize = undefined
   conclusion = "FAILURE"
   hasConflicts = true
   isApproved = true
@@ -198,6 +221,7 @@ try {
   await advance(0)
   assert.match(view.captureCharFrame(), /2 MRs · now · ↻60s/)
   assert.match(view.captureCharFrame(), /!3 Standalone MR.*\n +–.*\n!1 Session A.*\n +× ⚠ ◇ ≡4 ✉12 ✓/)
+  assert.doesNotMatch(view.captureCharFrame(), /\+128 −42 · 7 files/)
 
   conclusion = "SUCCESS"
   relationships = { branchPosition: 2, remaining: 3 }

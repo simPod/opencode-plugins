@@ -37,6 +37,13 @@ ${cli === "gh" ? `if [ "$1 $2" = "api graphql" ]; then
 fi` : `if [ "$1" = "api" ]; then
   if [ "$2 $3" != "--hostname code.example.com" ]; then exit 1; fi
   case "$4" in
+    graphql)
+      if [ "$8 \${10}" != "project=group/team/widget iid=42" ]; then exit 1; fi
+      case "$6" in
+        *'diffStatsSummary { additions deletions fileCount }'*) ;;
+        *) exit 1 ;;
+      esac
+      ;;
     projects/group%2Fteam%2Fwidget/merge_requests/42/approvals)
       printf '%s' "$GITLAB_APPROVALS"
       exit "$GITLAB_APPROVALS_EXIT"
@@ -63,10 +70,10 @@ ${cli === "glab" ? `if [ -n "$EXPECTED_REPO" ]; then
   if [ "$3 $4 $5" != "42 --repo $EXPECTED_REPO" ]; then exit 1; fi
 fi
 if [ -n "$EXPECTED_SELECTOR" ] && [ "$3" != "$EXPECTED_SELECTOR" ]; then exit 1; fi
-if [ "$GLAB_NO_PROMPT" != "1" ]; then exit 1; fi` : `for argument in "$@"; do
-  case ",$argument," in *,mergeable,*) requested_mergeable=1 ;; esac
-done
-if [ "$requested_mergeable" != "1" ]; then exit 1; fi`}
+if [ "$GLAB_NO_PROMPT" != "1" ]; then exit 1; fi` : `for fields in "$@"; do :; done
+for field in mergeable additions deletions changedFiles; do
+  case ",$fields," in *",$field,"*) ;; *) exit 1 ;; esac
+done`}
 printf '%s' "$${cli === "gh" ? "GITHUB_RESPONSE" : "GITLAB_RESPONSE"}"
 exit "$${cli === "gh" ? "GITHUB_EXIT" : "GITLAB_EXIT"}"
 `)
@@ -168,19 +175,42 @@ describe("fetchPr", () => {
   })
 
   test("uses an adopted merge request's host and nested project rather than the current repository", async () => {
-    const request = await fetch(url, { githubExit: 0, expectedRepo: "https://code.example.com/group/team/widget" })
+    const gitlabApiResponses = {
+      graphql: { data: { project: { mergeRequest: { diffStatsSummary: { additions: 128, deletions: 42, fileCount: 7 } } } } },
+    }
+    const request = await fetch(url, {
+      githubExit: 0, expectedRepo: "https://code.example.com/group/team/widget", gitlabApiResponses,
+    })
     assert(request !== null)
     assert.equal(request.provider, "gitlab")
     assert.equal(request.url, url)
     assert.equal(request.number, 42)
+    assert.deepEqual(request.diffSize, { additions: 128, deletions: 42, files: 7 })
     const overridden = await fetch({ provider: "gitlab", value: "42", repository: "https://code.example.com/group/team/widget" }, {
-      githubExit: 0, expectedRepo: "https://code.example.com/group/team/widget",
+      githubExit: 0, expectedRepo: "https://code.example.com/group/team/widget", gitlabApiResponses,
     })
     assert.deepEqual(overridden, request)
     const reference = requestReferences("glab mr update --draft 42-fix", "")[0]
     assert(reference !== undefined)
-    const branch = await fetch(reference, { expectedSelector: "42-fix" })
+    const branch = await fetch(reference, { expectedSelector: "42-fix", gitlabApiResponses })
     assert.deepEqual(branch, request)
+  })
+
+  test("keeps the GitLab request and its CI status when diff statistics are unavailable", async () => {
+    const unavailable = await fetch(url, {
+      gitlabApiResponses: { graphql: { errors: [{ message: "Field 'diffStatsSummary' doesn't exist" }] } },
+    })
+    assert(unavailable !== null)
+    assert.equal(unavailable.diffSize, undefined)
+    assert.deepEqual(unavailable.statusCheckRollup, [{ status: "COMPLETED", conclusion: "SUCCESS" }])
+  })
+
+  test("includes changed files and preserves zero line counts on a GitHub pull request", async () => {
+    const request = await fetch(pull.url, {
+      githubExit: 0, github: { ...pull, additions: 25, deletions: 0, changedFiles: 3 },
+    })
+    assert(request !== null)
+    assert.deepEqual(request.diffSize, { additions: 25, deletions: 0, files: 3 })
   })
 
   test("retains merge, draft, and pipeline states needed by the sidebar", async () => {

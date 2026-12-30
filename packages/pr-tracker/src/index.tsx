@@ -84,6 +84,7 @@ function MergeButton(props: { theme: Plugin.Context["theme"]; label: string; onC
 
 function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
   const [hovered, setHovered] = createSignal(false)
+  const [diffSizeWidth, setDiffSizeWidth] = createSignal(0)
   const ci = () => CI_INDICATORS[checkStatus(props.pr)]
   const mergeUrl = () => canonicalRequestUrl(props.pr.url)
   const requestNumber = () => `${props.pr.provider === "gitlab" ? "!" : "#"}${props.pr.number}`
@@ -124,6 +125,19 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
     if (pr.isApproved) items.push({ text: "✓", color: "#b7bdf8" })
     return items
   })
+  const diffSizeLabel = createMemo(() => {
+    const size = props.pr.diffSize
+    if (!size) return undefined
+    const additions = ` +${size.additions}`
+    const deletions = ` −${size.deletions}`
+    const remaining = diffSizeWidth() - additions.length - deletions.length
+    if (remaining < 0) return undefined
+    const files = [
+      ` · ${size.files} ${size.files === 1 ? "file" : "files"}`,
+      ` · ${size.files}f`,
+    ].find(label => label.length <= remaining)
+    return { additions, deletions, files }
+  })
 
   return (
     <box
@@ -144,10 +158,27 @@ function PrRow(props: { context: Plugin.Context; pr: Pr; sessionID: string }) {
         {props.pr.title}
       </text>
       <box flexDirection="row" flexWrap="wrap" columnGap={1} paddingLeft={2}>
-        <text fg={props.context.theme.text.base} wrapMode="word">
-          <span style={{ fg: ci().color ?? props.context.theme.text.muted }}>{ci().icon}</span>
-          {indicators().map(({ text, color }) => <span style={{ fg: color }}>{" "}{text}</span>)}
-        </text>
+        <box flexDirection="row" flexGrow={props.pr.diffSize ? 1 : 0}>
+          <text fg={props.context.theme.text.base} wrapMode="word">
+            <span style={{ fg: ci().color ?? props.context.theme.text.muted }}>{ci().icon}</span>
+            {indicators().map(({ text, color }) => <span style={{ fg: color }}>{" "}{text}</span>)}
+          </text>
+          {props.pr.diffSize && (
+            <box
+              flexBasis={0}
+              flexGrow={1}
+              onSizeChange={function () {
+                setDiffSizeWidth(this.width)
+              }}
+            >
+              <text fg={props.context.theme.text.muted} wrapMode="none">
+                <span style={{ fg: props.context.theme.text.feedback.success.muted }}>{diffSizeLabel()?.additions}</span>
+                <span style={{ fg: props.context.theme.text.feedback.error.muted }}>{diffSizeLabel()?.deletions}</span>
+                {diffSizeLabel()?.files}
+              </text>
+            </box>
+          )}
+        </box>
         {mergeUrl() && isActive() && (
           <box flexDirection="row" gap={1}>
             <text fg={props.context.theme.text.muted} selectable={false}>|</text>

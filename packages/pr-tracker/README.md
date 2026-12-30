@@ -32,6 +32,11 @@ the CI icon:
   requirements are met. In a GitHub repository with no review requirement,
   no reviewer's latest review may request changes.
 
+When space permits, the status line also shows added lines, deleted lines,
+and changed files, for example `+128 −42 · 7 files`. In a narrow sidebar, the
+file count can appear as `7f` or be omitted. The tracker hides the size if
+the line counts do not fit.
+
 The tracker follows target branches within one GitHub repository or GitLab
 project, and GitLab merge dependencies, including requests outside the
 session. A request is stacked on the one open request whose source branch is
