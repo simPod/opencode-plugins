@@ -86,16 +86,15 @@ await tools.task_memory.update({ change: {
   operation: "checkpoint", status: "active", summary: "Review in progress",
   done: [], needsInput: [],
   remaining: [
-    { state: "ready", text: "Compare the two local copies" },
-    { state: "waiting", text: "Check the statement", reason: "Due tomorrow" },
-    { state: "blocked", text: "Send the report", reason: "Requires approval" },
-    { state: "paused", text: "Run the import", reason: "User paused imports" },
+    { state: "ready", text: "Compute 23 times 17 and save the result in done." },
+    { state: "waiting", text: "Look for the future report", reason: "External report has not been issued." },
   ],
 } })
 ```
 
 Only mark work `ready` when it is already authorized and possible now.
-The other states require a reason and do not request a retry or schedule a
+Use `waiting` for external events, `blocked` for missing permission or input,
+and `paused` for work the user stopped. These states require a reason and do not request a retry or schedule a
 wake-up. A task-wide unanswered blocking question or any `needsInput` entry
 suppresses all reminders. A pending external event alone only affects its step.
 
@@ -105,6 +104,10 @@ model budget. Up to three reminders can follow one user prompt, even if the
 agent rewrites the checkpoint. A new prompt requires a fresh agent checkpoint;
 status queries that only read memory do not restart work. Manual checkpoints
 save remaining steps as paused. Historical free text is for inspection only.
+
+After the agent finishes the calculation, the task stays active until the report arrives:
+
+![Task panel with a completed calculation and a report waiting for release](../../docs/screenshots/task-memory-continuation.png)
 
 An interruption, execution or tool failure, permission request, form, move or
 staged revert cancels reminders for that prompt. Archived sessions and child
