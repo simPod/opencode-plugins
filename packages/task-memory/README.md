@@ -1,7 +1,8 @@
 # Task memory
 
 A private OpenCode V2 plugin for unresolved findings, decisions, questions, and checkpoints.
-It makes no background model calls and does not extract state from your messages.
+It can start up to three extra model turns after an agent records actionable work.
+It does not extract task state from message text.
 The agent updates records with tools; you can also update them from terminal commands.
 
 ## Install globally
@@ -74,6 +75,46 @@ The agent has three tools:
   decision, record/answer a question, or append a checkpoint.
 - `task_memory_search`: find current effective records with a bounded, read-only
   literal text search. It does not link a task or change automatic context.
+
+### Automatic reminders
+
+When an agent stops after writing an active checkpoint, the plugin checks the
+linked task again. At least one step must be `ready`. For example:
+
+```js
+await tools.task_memory.update({ change: {
+  operation: "checkpoint", status: "active", summary: "Review in progress",
+  done: [], needsInput: [],
+  remaining: [
+    { state: "ready", text: "Compute 23 times 17 and save the result in done." },
+    { state: "waiting", text: "Look for the future report", reason: "External report has not been issued." },
+  ],
+} })
+```
+
+Only mark work `ready` when it is already authorized and possible now.
+Use `waiting` for external events, `blocked` for missing permission or input,
+and `paused` for work the user stopped. These states require a reason and do not request a retry or schedule a
+wake-up. A task-wide unanswered blocking question or any `needsInput` entry
+suppresses all reminders. A pending external event alone only affects its step.
+
+The plugin queues a fixed English reminder in the same session after a normal
+stop. It grants no permissions. The session can use its existing tools and
+model budget. Up to three reminders can follow one user prompt, even if the
+agent rewrites the checkpoint. A new prompt requires a fresh agent checkpoint;
+status queries that only read memory do not restart work. Manual checkpoints
+save remaining steps as paused. Historical free text is for inspection only.
+
+After the agent finishes the calculation, the task stays active until the report arrives:
+
+![Task panel with a completed calculation and a report waiting for release](../../docs/screenshots/task-memory-continuation.png)
+
+An interruption, execution or tool failure, permission request, form, move or
+staged revert cancels reminders for that prompt. Archived sessions and child
+sessions are excluded. Reloading the plugin discards pending reminder state.
+The plugin relies on accurate checkpoints; it cannot tell from the final reply
+whether the agent forgot work or misclassified a step. See
+[the decision](../../docs/adr/0005-bounded-task-continuation.md).
 
 ### Search and continuation
 
@@ -148,6 +189,11 @@ Failed writes remain errors. Do not enter credentials or secrets.
 Previous trial records load with an empty finding list. Upgrade server and terminal
 together before storing dropped findings; older strict schemas cannot read the new
 status. Reverting to a build without `dropped` after storing it is not supported.
+Back up plugin data before upgrading. Existing checkpoint strings remain readable.
+New `remaining` entries must be structured objects. Older builds cannot read a
+project after the first structured step is stored. To stop reminders, disable
+both plugin entries. To downgrade, restore the pre-upgrade backup or convert
+the new steps first; restoring a backup discards later updates.
 Concurrent location instances use the shared OpenCode server; using multiple private
 servers against the same storage is not supported by this trial.
 

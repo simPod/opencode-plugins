@@ -51,7 +51,7 @@ export class Memory {
       if (checkpoint) add({
         ...association, type: "checkpoint", id: `${task.id}/checkpoints/${task.checkpoints.length - 1}`,
         at: checkpoint.at, status: checkpoint.status,
-      }, [checkpoint.summary, ...checkpoint.done, ...checkpoint.remaining, ...checkpoint.needsInput].join("\n"))
+      }, [checkpoint.summary, ...checkpoint.done, ...checkpoint.remaining.map(stepLabel), ...checkpoint.needsInput].join("\n"))
       for (const decision of latestDecisions(task)) {
         add({ ...association, type: "decision", id: decision.id, at: decision.at, status: decision.status },
           `${decision.text}\n${decision.reason}`)
@@ -217,6 +217,11 @@ export function currentStatus(task: Task): "active" | "completed" {
   return task.checkpoints.at(-1)?.status ?? "active"
 }
 
+export function stepLabel(step: Task["checkpoints"][number]["remaining"][number]): string {
+  if (typeof step === "string") return step
+  return `${step.state}: ${step.text}${step.state === "ready" ? "" : ` (${step.reason})`}`
+}
+
 export function taskContext(task: Task): string {
   const checkpoint = task.checkpoints.at(-1)
   const open = task.questions.filter((question) => question.answers.length === 0)
@@ -242,7 +247,7 @@ export function taskContext(task: Task): string {
     ...(checkpoint ? [
       `Checkpoint: ${short(checkpoint.summary, 500)}`,
       ...section("Done:", checkpoint.done, 5, (item) => `- ${short(item, 160)}`),
-      ...section("Remaining:", checkpoint.remaining, 5, (item) => `- ${short(item, 160)}`),
+      ...section("Remaining:", checkpoint.remaining, 5, (item) => `- ${short(stepLabel(item), 160)}`),
       ...section("Needs input:", checkpoint.needsInput, 5, (item) => `- ${short(item, 160)}`),
     ] : ["No checkpoint recorded."]),
     ...section("Recent decisions:", latestDecisions(task).sort((a, b) => b.at.localeCompare(a.at)), 6,

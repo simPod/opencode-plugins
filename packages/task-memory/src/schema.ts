@@ -4,6 +4,17 @@ const id = z.string().trim().min(1).max(128)
 const text = z.string().trim().min(1).max(4000)
 const items = z.array(text).max(30)
 const origin = { at: z.string(), sessionID: id }
+const step = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("ready"), text }),
+  z.strictObject({ state: z.enum(["blocked", "waiting", "paused"]), text, reason: text }),
+])
+const checkpoint = {
+  done: items,
+  needsInput: items,
+  remaining: z.array(step).max(30),
+  status: z.enum(["active", "completed"]),
+  summary: text,
+}
 
 export const FindingKind = z.enum(["bug", "risk", "verification"])
 export const FindingStatus = z.enum(["open", "resolved", "deferred", "dropped"])
@@ -34,25 +45,16 @@ export const Change = z.discriminatedUnion("operation", [
     operation: z.literal("finding"), ...findingFields, findingID: id.optional(),
     expectedRevision: z.number().int().positive().optional(),
   }),
-  z.strictObject({
-    operation: z.literal("checkpoint"),
-    done: items,
-    needsInput: items,
-    remaining: items,
-    status: z.enum(["active", "completed"]),
-    summary: text,
-  }),
+  z.strictObject({ operation: z.literal("checkpoint"), ...checkpoint }),
 ])
 export type Change = z.infer<typeof Change>
 
 export const Task = z.strictObject({
   checkpoints: z.array(z.strictObject({
     ...origin,
-    done: items,
-    needsInput: items,
-    remaining: items,
-    status: z.enum(["active", "completed"]),
-    summary: text,
+    ...checkpoint,
+    // Historical records contain free text with no evidence of readiness.
+    remaining: z.array(z.union([step, text])).max(30),
   })),
   createdAt: z.string(),
   decisions: z.array(z.strictObject({

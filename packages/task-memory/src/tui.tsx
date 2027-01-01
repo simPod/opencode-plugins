@@ -2,7 +2,7 @@ import { Plugin, usePlugin } from "@opencode/plugin/tui"
 import type { PanelInput } from "@opencode/plugin/tui/context"
 import { createClipboard, createHostClipboard, createRendererClipboardAdapter, MouseButton } from "@opentui/core"
 import { createResource, createSignal, For, Show, onCleanup, type Accessor } from "solid-js"
-import { currentStatus, latestDecisions, latestFindings } from "./memory.js"
+import { currentStatus, latestDecisions, latestFindings, stepLabel } from "./memory.js"
 import { errorMessage } from "./error-message.js"
 import { TaskMemory } from "./rpc.js"
 import type { Change, Finding, FindingScope, Task, View } from "./schema.js"
@@ -152,7 +152,7 @@ function TaskPanel(props: { panel: PanelInput }) {
               </For>
               <text><b>Remaining</b></text>
               <For each={saved().remaining} fallback={<text fg={ctx.theme.text.muted}>None recorded.</text>}>
-                {(item) => <text>· {item}</text>}
+                {(item) => <text>· {stepLabel(item)}</text>}
               </For>
               <text><b>Needs input</b></text>
               <For each={saved().needsInput} fallback={<text fg={ctx.theme.text.muted}>None recorded.</text>}>
@@ -182,7 +182,7 @@ function TaskPanel(props: { panel: PanelInput }) {
               <For each={current().checkpoints}>{(saved) => <box flexDirection="column">
                 <text fg={ctx.theme.text.muted}>{saved.at} · {saved.status}: {saved.summary}</text>
                 <text>Done: {saved.done.join("; ") || "None"}</text>
-                <text>Remaining: {saved.remaining.join("; ") || "None"}</text>
+                <text>Remaining: {saved.remaining.map(stepLabel).join("; ") || "None"}</text>
                 <text>Needs input: {saved.needsInput.join("; ") || "None"}</text>
               </box>}</For>
               <text fg={ctx.theme.text.muted}>Linked sessions: {current().sessions.join(", ")}</text>
@@ -477,7 +477,10 @@ export default Plugin.define({
           const status = await ctx.ui.dialog.select({ title: "Task status", options: [
             { title: "Active", value: "active" as const }, { title: "Completed", value: "completed" as const },
           ] })
-          if (status) await save(id, { operation: "checkpoint", summary, status, ...lists })
+          if (status) await save(id, {
+            operation: "checkpoint", summary, status, ...lists,
+            remaining: lists.remaining.map((text) => ({ text, state: "paused", reason: "Manual checkpoint" })),
+          })
         },
       },
     ]

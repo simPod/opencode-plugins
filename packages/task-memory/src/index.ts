@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { z } from "zod"
+import { Continuation } from "./continuation.js"
 import { currentFindings, currentStatus, findingsContext, latestFindings, MemoryError, taskContext } from "./memory.js"
 import { TaskMemory } from "./rpc.js"
 import { Change, FindingScope, Search } from "./schema.js"
@@ -12,6 +13,9 @@ const instructions = [
   "Record questions when you ask them. Mark questions blocking when their answer is required before work can continue.",
   "Record an answer only when the user has answered or explicitly withdrawn that question.",
   "Keep checkpoints current after meaningful progress and before handing off. Do not claim unverified work is done.",
+  "On authorized tasks, checkpoint before stopping. Mark each remaining step ready only if already authorized and actionable now.",
+  "Use waiting for external events, blocked for a missing decision or permission, paused for stopped work. Give each a concrete reason.",
+  "A ready step can trigger up to three automatic reminders. Never mark paused work ready without the user's direction.",
   "Record concrete unresolved bugs, risks, and verification gaps with the finding operation, including evidence and the next action.",
   "Before recording a finding, inspect task_memory_view and revise an existing matching finding instead of creating a duplicate.",
   "Findings belong to the project and survive task completion and new sessions. Never clear them merely because implementation is finished.",
@@ -36,13 +40,20 @@ export default Plugin.define({
     const read = async (sessionID: string, taskID?: string, scope?: FindingScope) => {
       return memory.view(sessionID, taskID, scope)
     }
+    const continuation = new Continuation({
+      directory: ctx.location.directory,
+      session: (sessionID) => ctx.session.get({ sessionID }),
+      task: async (sessionID) => (await read(sessionID)).task,
+      send: (input) => ctx.session.synthetic(input),
+    })
     const search = async (sessionID: string, input: z.infer<typeof Search>) => {
       return memory.search(sessionID, input)
     }
-    const update = async (sessionID: string, change: Change) => {
+    const update = async (sessionID: string, change: Change, source: "tool" | "rpc") => {
       const view = await memory.update(sessionID, change)
       await registration.events.emit("updated", { projectID })
       const task = view.task
+      if (change.operation === "checkpoint" && task && source === "tool") continuation.checkpoint(sessionID, task)
       return {
         blockingQuestions: task?.questions.filter((question) => question.blocking && question.answers.length === 0).length ?? 0,
         status: task ? currentStatus(task) : null,
@@ -73,7 +84,7 @@ export default Plugin.define({
         }
       },
       update: async ({ sessionID, change }, context) => {
-        try { return await update(sessionID, change) } catch (error) {
+        try { return await update(sessionID, change, "rpc") } catch (error) {
           if (error instanceof MemoryError) return context.error("invalid_state", error.message, {})
           throw error
         }
@@ -121,7 +132,7 @@ export default Plugin.define({
         options: { namespace: "task_memory", codemode: true },
         execute: async (input, context) => {
           const { change } = updateTool.parse(input)
-          return { content: JSON.stringify(await update(context.sessionID, change)) }
+          return { content: JSON.stringify(await update(context.sessionID, change, "tool")) }
         },
       })
     })
@@ -139,5 +150,44 @@ export default Plugin.define({
     }
     await ctx.session.hook("context", appendContext)
     await ctx.session.hook("compaction", appendContext)
+    await ctx.session.hook("prompt", ({ sessionID }) => continuation.prompt(sessionID))
+    const controller = new AbortController()
+    const subscription = {
+      signal: controller.signal,
+      types: [
+        "session.step.ended", "session.execution.succeeded", "session.execution.failed",
+        "session.execution.interrupted", "session.revert.staged", "session.deleted", "session.moved",
+        "permission.asked", "form.created", "session.tool.failed",
+      ],
+    }
+    void (async () => {
+      for await (const event of ctx.event.subscribe(subscription)) {
+        switch (event.type) {
+          case "session.step.ended":
+            continuation.step(event.data.sessionID, event.data.finish)
+            break
+          case "session.execution.succeeded":
+            try { await continuation.succeeded(event.data.sessionID) } catch {
+              continuation.cancel(event.data.sessionID)
+              console.warn("Task memory could not check or resume unfinished work.")
+            }
+            break
+          case "form.created":
+            continuation.cancel(event.data.form.sessionID)
+            break
+          case "session.execution.failed":
+          case "session.execution.interrupted":
+          case "session.revert.staged":
+          case "session.deleted":
+          case "session.moved":
+          case "session.tool.failed":
+          case "permission.asked":
+            continuation.cancel(event.data.sessionID)
+        }
+      }
+    })().catch(() => {
+      if (!controller.signal.aborted) console.warn("Task memory continuation listener stopped.")
+    })
+    return () => controller.abort()
   },
 })

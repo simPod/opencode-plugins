@@ -27,8 +27,9 @@ unrelated plugin entries. Do not load a second copy of task memory.
 }
 ```
 
-The plugin ID, storage keys, and record schema remain unchanged from the
-original local trial. Removing the old source checkout does not delete records.
+The plugin ID and storage keys remain unchanged. Upgrade the server and terminal
+together for [structured checkpoints and automatic reminders](packages/task-memory/README.md#automatic-reminders).
+Removing the old source checkout does not delete records.
 
 ## Development
 
