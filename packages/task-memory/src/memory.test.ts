@@ -69,7 +69,7 @@ test("retains task history and resumes it from a linked session", async () => {
   })
   await memory.update("first", {
     operation: "checkpoint", status: "active", summary: "Design ready; waiting for storage approval",
-    done: ["Define task history"], remaining: ["Implement storage"], needsInput: ["Storage location"],
+    done: ["Define task history"], remaining: [{ text: "Implement storage", state: "blocked", reason: "Location approval" }], needsInput: ["Storage location"],
   })
 
   const resumed = new Memory(storage, projectID)
@@ -125,7 +125,7 @@ test("retains task history and resumes it from a linked session", async () => {
   assert.deepEqual(loaded.task.checkpoints.map(({ at, ...checkpoint }) => checkpoint), [
     {
       sessionID: "first", status: "active", summary: "Design ready; waiting for storage approval",
-      done: ["Define task history"], remaining: ["Implement storage"], needsInput: ["Storage location"],
+      done: ["Define task history"], remaining: [{ text: "Implement storage", state: "blocked", reason: "Location approval" }], needsInput: ["Storage location"],
     },
     {
       sessionID: "second", status: "completed", summary: "Task memory shipped",
@@ -174,7 +174,7 @@ test("bounds automatic context while preserving blocker counts and complete insp
   await memory.update("session", {
     operation: "checkpoint", status: "active", summary: longText,
     done: Array.from({ length: 30 }, () => longText),
-    remaining: Array.from({ length: 30 }, () => longText),
+    remaining: Array.from({ length: 30 }, () => ({ text: longText, state: "ready" })),
     needsInput: Array.from({ length: 30 }, () => longText),
   })
   const view = await memory.view("session")
@@ -190,7 +190,7 @@ test("bounds automatic context while preserving blocker counts and complete insp
   assert.equal(view.task.questions.length, 12)
   assert.equal(view.task.questions[11]?.text, longText)
   assert.equal(view.task.checkpoints[0]?.remaining.length, 30)
-  assert.equal(view.task.checkpoints[0]?.remaining[29], longText)
+  assert.deepEqual(view.task.checkpoints[0]?.remaining[29], { text: longText, state: "ready" })
 })
 
 test("summarizes latest decision and answer corrections before older records, preserving original order for ties", () => {
@@ -241,7 +241,7 @@ test("searches older effective records without reviving superseded text or chang
   await memory.update("original", { operation: "answer", questionID: question.id, answer: "Superseded transport" })
   await memory.update("original", { operation: "answer", questionID: question.id, answer: "Cache [v1] endpoint" })
   await memory.update("original", {
-    operation: "checkpoint", status: "active", summary: "Superseded transport", done: [], remaining: ["Ship"], needsInput: [],
+    operation: "checkpoint", status: "active", summary: "Superseded transport", done: [], remaining: [{ text: "Ship", state: "ready" }], needsInput: [],
   })
   await memory.update("original", {
     operation: "checkpoint", status: "completed", summary: "Cache [v1] shipped", done: ["Persist endpoint"], remaining: [], needsInput: [],
@@ -384,14 +384,14 @@ for (const obstacle of ["remaining work", "input needed", "unanswered blocking q
     const before = storage.snapshot()
     await assert.rejects(memory.update("session", {
       operation: "checkpoint", status: "completed", summary: "Premature completion", done: [],
-      remaining: obstacle === "remaining work" ? ["Deploy"] : [],
+      remaining: obstacle === "remaining work" ? [{ text: "Deploy", state: "ready" }] : [],
       needsInput: obstacle === "input needed" ? ["Deployment approval"] : [],
     }), /A task cannot be completed while work or blocking input remains/)
     assert.deepEqual(storage.snapshot(), before)
     assert.equal((await new Memory(storage, projectID).view("session")).tasks[0]?.status, "active")
     const recovered = await memory.update("session", {
       operation: "checkpoint", status: "active", summary: "Continue work", done: [],
-      remaining: ["Deploy"], needsInput: [],
+      remaining: [{ text: "Deploy", state: "ready" }], needsInput: [],
     })
     assert.equal(recovered.task?.checkpoints.length, 1)
   })

@@ -181,7 +181,7 @@ try:
     total_open = len(current_open)
     rpc("update", smoke_id, directory, {
         "operation": "checkpoint", "status": "active", "summary": "Smoke checkpoint",
-        "done": ["Created the fixture"], "remaining": ["Check the terminal"], "needsInput": ["Fixture input"],
+        "done": ["Created the fixture"], "remaining": [{"text": "Check the terminal", "state": "blocked", "reason": "Fixture input"}], "needsInput": ["Fixture input"],
     })
     print("PASS: live concurrent updates across worktrees")
     terminal = Terminal(smoke_id, directory)
@@ -200,7 +200,7 @@ try:
     )), "The sidebar must show findings, not duplicate the task conversation"
     rpc("update", smoke_id, directory, {
         "operation": "checkpoint", "status": "active", "summary": "Live sidebar update",
-        "done": ["Created the fixture"], "remaining": ["Check the terminal"], "needsInput": ["Fixture input"],
+        "done": ["Created the fixture"], "remaining": [{"text": "Check the terminal", "state": "blocked", "reason": "Fixture input"}], "needsInput": ["Fixture input"],
     })
     verification = fixture_findings[0]
     rpc("update", smoke_id, directory, {**verification, "status": "resolved", "reason": "Synthetic fixture verified"})
@@ -456,7 +456,7 @@ finally:
             "operation": "checkpoint", "status": "completed" if passed else "active",
             "summary": "Smoke check passed" if passed else "Smoke check failed or did not finish",
             "done": ["See smoke command output for checks that passed"],
-            "remaining": [] if passed else ["Rerun the failed or unverified smoke check"], "needsInput": [],
+            "remaining": [] if passed else [{"text": "Rerun the failed or unverified smoke check", "state": "paused", "reason": "Manual trial"}], "needsInput": [],
         })
     api("delete", f"/api/session/{smoke_id}")
     if switch_id:
